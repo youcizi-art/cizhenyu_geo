@@ -2,19 +2,22 @@
 /**
  * 磁帧鱼外贸 GEO 自动优化平台 — HTTP 服务端入口
  * 提供 REST API 与前端工作台静态资源托管（默认监听 127.0.0.1:20210）。
+ * 运营项目一律来自 Deploy（磁帧鱼客户端）的真实项目，不再生成虚拟默认项目。
  */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/aeo-auditor.mjs';
-import {
-  cancelBizModelRun,
-  getContextSafe,
-  listBridgeToolsSafe,
-  listProjectsSafe,
-} from './server/bridge-client.mjs';
+import { cancelBizModelRun, fetchDeployProjects, listBridgeToolsSafe } from './server/bridge-client.mjs';
 import { listCmsCollectionsSafe, pushDraftToCms } from './server/cms-publisher.mjs';
+import {
+  crmKbCategoriesList,
+  crmKbDocumentsList,
+  crmKbDocumentsSave,
+  crmKbSearch,
+  resolveCrmSiteId,
+} from './server/crm-kb-client.mjs';
 import {
   addTrackingPrompts,
   deleteContentDraft,
@@ -64,12 +67,11 @@ const MIME_TYPES = {
 };
 
 function sendJson(res, status, payload) {
-  const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
-  res.end(body);
+  res.end(JSON.stringify(payload));
 }
 
 function readJsonBody(req) {
@@ -79,7 +81,7 @@ function readJsonBody(req) {
     req.on('data', (chunk) => {
       raw += chunk;
       if (raw.length > 2 * 1024 * 1024) {
-        rejectPromise(new Error('请求体超过 2MB 限制'));
+        rejectPromise(new Error('请求内容过大'));
         req.destroy();
       }
     });
@@ -98,232 +100,201 @@ function readJsonBody(req) {
   });
 }
 
+function requireProjectId(body) {
+  const id = String(body?.projectId || '').trim();
+  if (!id) throw new Error('请先在顶部选择一个运营项目');
+  return id;
+}
+
 function openExternalHttpUrl(rawUrl) {
   const parsed = new URL(String(rawUrl || '').trim());
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('仅允许在系统浏览器打开 http/https 链接');
   }
   const href = parsed.href;
-  if (process.platform === 'win32') {
-    const child = spawn('cmd', ['/c', 'start', '', href], { detached: true, stdio: 'ignore', windowsHide: true });
-    child.unref();
-  } else if (process.platform === 'darwin') {
-    const child = spawn('open', [href], { detached: true, stdio: 'ignore' });
-    child.unref();
-  } else {
-    const child = spawn('xdg-open', [href], { detached: true, stdio: 'ignore' });
-    child.unref();
-  }
+  const [cmd, args] =
+    process.platform === 'win32'
+      ? ['cmd', ['/c', 'start', '', href]]
+      : process.platform === 'darwin'
+        ? ['open', [href]]
+        : ['xdg-open', [href]];
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
 }
 
-function buildWorkspaceSnapshot(projectId) {
-  const profile = getProjectProfile(projectId);
-  const prompts = listTrackingPrompts(projectId);
-  const runs = listVisibilityRuns(projectId, 12);
-  const latestResults = listVisibilityResults(projectId, runs[0]?.id || '');
-  const insights = buildVisibilityInsights(projectId, runs[0]?.id || '');
-  const latestAudit = getLatestTechAudit(projectId);
-  const drafts = listContentDrafts(projectId);
-  const jobs = listModelJobs(projectId, 10);
-
+/**
+ * 把 Deploy 项目结构转换为工作台使用的精简结构
+ */
+function mapDeployProject(p) {
   return {
-    projectId,
-    profile,
-    prompts,
-    runs,
-    latestResults,
-    insights,
-    latestAudit,
-    drafts,
-    jobs,
+    id: String(p.id),
+    name: String(p.displayName || p.folderName || p.id),
+    siteKey: String(p.siteKey || ''),
+    siteUrl: String(p.siteOrigin || ''),
+    cmsLinked: Boolean(p.cmsLinked),
   };
 }
 
-async function handleApi(req, res, urlObj) {
-  const pathname = urlObj.pathname;
-  const method = req.method || 'GET';
+/**
+ * Deploy 项目是站点信息的权威来源：项目名与站点标识始终同步，
+ * 官网地址与品牌名仅在用户尚未填写时自动带入，避免覆盖人工修改。
+ */
+function syncProfileWithDeployProject(project) {
+  const profile = getProjectProfile(project.id);
+  const patch = {};
+  if (profile.projectName !== project.name) patch.projectName = project.name;
+  if (project.siteKey && profile.siteKey !== project.siteKey) patch.siteKey = project.siteKey;
+  if (!profile.siteUrl && project.siteUrl) patch.siteUrl = project.siteUrl;
+  if (!profile.brandName && project.name && project.id !== 'default') patch.brandName = project.name;
+  if (Object.keys(patch).length) saveProjectProfile(project.id, patch);
+}
 
-  if (method === 'GET' && pathname === '/api/bootstrap') {
-    const [bridgeCtx, projects, bridgeTools] = await Promise.all([
-      getContextSafe(),
-      listProjectsSafe(),
-      listBridgeToolsSafe(),
-    ]);
-    const requestedProjectId =
-      urlObj.searchParams.get('projectId') ||
-      bridgeCtx.context?.selectedProjectId ||
-      projects[0]?.id ||
-      'default-geo-project';
+function buildWorkspaceSnapshot(projectId) {
+  const runs = listVisibilityRuns(projectId, 12);
+  const latestRunId = runs[0]?.id || '';
+  return {
+    projectId,
+    profile: getProjectProfile(projectId),
+    prompts: listTrackingPrompts(projectId),
+    runs,
+    latestResults: listVisibilityResults(projectId, latestRunId),
+    insights: buildVisibilityInsights(projectId, latestRunId),
+    latestAudit: getLatestTechAudit(projectId),
+    drafts: listContentDrafts(projectId),
+    jobs: listModelJobs(projectId, 10),
+  };
+}
 
-    // 若新项目尚未初始化名称，从 Deploy 项目列表补全显示名
-    const matchedProj = projects.find((p) => p.id === requestedProjectId);
-    let snapshot = buildWorkspaceSnapshot(requestedProjectId);
-    if (matchedProj && !snapshot.profile.projectName) {
-      saveProjectProfile(requestedProjectId, {
-        projectName: matchedProj.name || requestedProjectId,
-        siteKey: snapshot.profile.siteKey || matchedProj.siteKey || '',
-        siteUrl: snapshot.profile.siteUrl || matchedProj.siteUrl || '',
-      });
-      snapshot = buildWorkspaceSnapshot(requestedProjectId);
-    }
+async function handleBootstrap(res, urlObj) {
+  const [deploy, bridgeTools] = await Promise.all([fetchDeployProjects(), listBridgeToolsSafe()]);
+  const projects = deploy.projects.map(mapDeployProject);
+  const requestedId = String(urlObj.searchParams.get('projectId') || '').trim();
 
-    const probeEndpoints = resolveLlmProbeEndpoints().map((e) => ({
+  // 优先使用 Deploy 传入的项目；否则默认选中第一个非 default 的真实项目
+  const current =
+    projects.find((p) => p.id === requestedId) ||
+    (requestedId ? null : projects.find((p) => p.id !== 'default') || projects[0]) ||
+    null;
+  if (current) syncProfileWithDeployProject(current);
+
+  // 客户端离线时仍允许按 URL 中的项目 ID 查看本地已有数据
+  const projectId = current?.id || requestedId;
+  const workspace = projectId ? buildWorkspaceSnapshot(projectId) : null;
+  const cmsCollections = workspace?.profile.siteKey && deploy.connected
+    ? await listCmsCollectionsSafe(workspace.profile.siteKey)
+    : ['article', 'b2b_article', 'product', 'faq'];
+
+  return sendJson(res, 200, {
+    ok: true,
+    bridge: {
+      connected: deploy.connected,
+      error: deploy.error,
+      toolIds: bridgeTools.map((t) => String(t?.id || '')).filter(Boolean),
+    },
+    projects,
+    probeEndpoints: resolveLlmProbeEndpoints().map((e) => ({
       source: e.source,
       engineLabel: e.engineLabel,
       model: e.model,
-    }));
-    const cmsCollections = await listCmsCollectionsSafe(snapshot.profile.siteKey);
+    })),
+    cmsCollections,
+    workspace,
+  });
+}
 
-    return sendJson(res, 200, {
-      ok: true,
-      bridge: {
-        connected: bridgeCtx.connected,
-        error: bridgeCtx.error || '',
-        tools: bridgeTools,
-      },
-      projects: projects.length
-        ? projects
-        : [{ id: 'default-geo-project', name: snapshot.profile.projectName || '默认外贸 GEO 项目' }],
-      probeEndpoints,
-      cmsCollections,
-      workspace: snapshot,
-    });
-  }
-
-  if (method === 'POST' && pathname === '/api/open-url') {
-    const body = await readJsonBody(req);
+/**
+ * 业务接口路由表：每个接口只做参数解析与响应封装，业务逻辑在 server/ 模块中
+ */
+const POST_ROUTES = {
+  '/api/open-url': async (body) => {
     openExternalHttpUrl(body.url);
-    return sendJson(res, 200, { ok: true });
-  }
-
-  if (method === 'POST' && pathname === '/api/profile/save') {
-    const body = await readJsonBody(req);
-    const projectId = String(body.projectId || 'default-geo-project');
-    const profile = saveProjectProfile(projectId, body.profile || {});
-    return sendJson(res, 200, { ok: true, profile });
-  }
-
-  if (method === 'POST' && pathname === '/api/profile/sync-artifacts') {
-    const body = await readJsonBody(req);
-    const out = await syncTruthFromProjectArtifacts(String(body.projectId || 'default-geo-project'));
-    return sendJson(res, 200, { ok: true, ...out });
-  }
-
-  if (method === 'POST' && pathname === '/api/profile/extract-site') {
-    const body = await readJsonBody(req);
-    const out = await extractTruthFromWebsite(
-      String(body.projectId || 'default-geo-project'),
-      String(body.siteUrl || '')
-    );
-    return sendJson(res, 200, { ok: true, ...out });
-  }
-
-  if (method === 'POST' && pathname === '/api/profile/publish-artifact') {
-    const body = await readJsonBody(req);
-    const out = await publishTruthToArtifactPool(String(body.projectId || 'default-geo-project'));
-    return sendJson(res, 200, { ok: true, ...out });
-  }
-
-  if (method === 'POST' && pathname === '/api/prompts/add') {
-    const body = await readJsonBody(req);
-    const out = addTrackingPrompts(
-      String(body.projectId || 'default-geo-project'),
-      Array.isArray(body.items) ? body.items : [body]
-    );
-    return sendJson(res, 200, { ok: true, ...out });
-  }
-
-  if (method === 'POST' && pathname === '/api/prompts/update') {
-    const body = await readJsonBody(req);
-    const prompts = updateTrackingPrompt(String(body.id || ''), body.patch || {});
-    return sendJson(res, 200, { ok: true, prompts });
-  }
-
-  if (method === 'POST' && pathname === '/api/prompts/delete') {
-    const body = await readJsonBody(req);
+    return {};
+  },
+  '/api/profile/save': async (body) => ({
+    profile: saveProjectProfile(requireProjectId(body), body.profile || {}),
+  }),
+  '/api/profile/sync-artifacts': async (body) => syncTruthFromProjectArtifacts(requireProjectId(body)),
+  '/api/profile/extract-site': async (body) =>
+    extractTruthFromWebsite(requireProjectId(body), String(body.siteUrl || '')),
+  '/api/profile/publish-artifact': async (body) => publishTruthToArtifactPool(requireProjectId(body)),
+  '/api/prompts/add': async (body) =>
+    addTrackingPrompts(requireProjectId(body), Array.isArray(body.items) ? body.items : [body]),
+  '/api/prompts/update': async (body) => ({
+    prompts: updateTrackingPrompt(String(body.id || ''), body.patch || {}),
+  }),
+  '/api/prompts/delete': async (body) => {
     deleteTrackingPrompt(String(body.id || ''));
-    return sendJson(res, 200, { ok: true });
-  }
-
-  if (method === 'POST' && pathname === '/api/prompts/fanout') {
-    const body = await readJsonBody(req);
-    const out = await triggerPromptFanout(String(body.projectId || 'default-geo-project'), body);
-    return sendJson(res, 200, { ok: true, ...out });
-  }
-
-  if (method === 'POST' && pathname === '/api/visibility/run') {
-    const body = await readJsonBody(req);
-    const projectId = String(body.projectId || 'default-geo-project');
+    return {};
+  },
+  '/api/prompts/fanout': async (body) => triggerPromptFanout(requireProjectId(body), body),
+  '/api/visibility/run': async (body) => {
+    const projectId = requireProjectId(body);
     await executeVisibilityRun(projectId, body);
-    return sendJson(res, 200, { ok: true, workspace: buildWorkspaceSnapshot(projectId) });
-  }
-
-  if (method === 'POST' && pathname === '/api/audit/run') {
-    const body = await readJsonBody(req);
-    const audit = await runSiteTechAudit(
-      String(body.projectId || 'default-geo-project'),
-      String(body.siteUrl || '')
-    );
-    return sendJson(res, 200, { ok: true, audit });
-  }
-
-  if (method === 'POST' && pathname === '/api/audit/write-llms') {
-    const body = await readJsonBody(req);
-    if (body.confirm !== true) {
-      throw new Error('写入本地站点文件需携带 confirm: true');
-    }
-    const ctx = await getContextSafe();
-    const out = writeLlmsTxtToLocalSite(
-      body.siteKey,
-      body.llmsTxt,
-      ctx.context?.sitesDir || ''
-    );
-    return sendJson(res, 200, out);
-  }
-
-  if (method === 'POST' && pathname === '/api/drafts/generate') {
-    const body = await readJsonBody(req);
-    const out = await generateGeoContentDraft(String(body.projectId || 'default-geo-project'), body);
-    return sendJson(res, 200, { ok: true, ...out });
-  }
-
-  if (method === 'POST' && pathname === '/api/drafts/save') {
-    const body = await readJsonBody(req);
+    return { workspace: buildWorkspaceSnapshot(projectId) };
+  },
+  '/api/audit/run': async (body) => ({
+    audit: await runSiteTechAudit(requireProjectId(body), String(body.siteUrl || '')),
+  }),
+  '/api/audit/write-llms': async (body) => {
+    if (body.confirm !== true) throw new Error('写入网站文件前需要先确认');
+    return writeLlmsTxtToLocalSite(body.siteKey, body.llmsTxt);
+  },
+  '/api/drafts/generate': async (body) => generateGeoContentDraft(requireProjectId(body), body),
+  '/api/drafts/save': async (body) => {
     const draftInput = body.draft || {};
-    const profile = getProjectProfile(String(draftInput.projectId || 'default-geo-project'));
+    const profile = getProjectProfile(requireProjectId(draftInput));
     const gateReport = evaluateContentQualityGate(draftInput, profile);
-    const saved = upsertContentDraft({
-      ...draftInput,
-      gateScore: gateReport.score,
-      gateReport,
-    });
-    return sendJson(res, 200, { ok: true, draft: saved });
-  }
-
-  if (method === 'POST' && pathname === '/api/drafts/delete') {
-    const body = await readJsonBody(req);
+    return { draft: upsertContentDraft({ ...draftInput, gateScore: gateReport.score, gateReport }) };
+  },
+  '/api/drafts/delete': async (body) => {
     deleteContentDraft(String(body.id || ''));
-    return sendJson(res, 200, { ok: true });
-  }
+    return {};
+  },
+  '/api/drafts/publish-cms': async (body) => pushDraftToCms(String(body.draftId || ''), body),
+  '/api/kb/search': async (body) => {
+    const projectId = requireProjectId(body);
+    const profile = getProjectProfile(projectId);
+    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
+    return crmKbSearch(siteId, String(body.query || ''), body);
+  },
+  '/api/kb/documents/list': async (body) => {
+    const projectId = requireProjectId(body);
+    const profile = getProjectProfile(projectId);
+    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
+    return crmKbDocumentsList(siteId, body);
+  },
+  '/api/kb/documents/save': async (body) => {
+    if (body.confirm !== true) throw new Error('写入知识库必须 confirm: true');
+    const projectId = requireProjectId(body);
+    const profile = getProjectProfile(projectId);
+    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
+    return crmKbDocumentsSave(siteId, body.document || body, true);
+  },
+  '/api/kb/categories/list': async (body) => {
+    const projectId = requireProjectId(body);
+    const profile = getProjectProfile(projectId);
+    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
+    return crmKbCategoriesList(siteId);
+  },
+  '/api/jobs/cancel': async (body) => {
+    if (body.bizRunId) await cancelBizModelRun(String(body.bizRunId));
+    if (body.jobId) updateModelJob(String(body.jobId), { status: 'cancelled', message: '已手动取消' });
+    return {};
+  },
+};
 
-  if (method === 'POST' && pathname === '/api/drafts/publish-cms') {
-    const body = await readJsonBody(req);
-    const out = await pushDraftToCms(String(body.draftId || ''), body);
-    return sendJson(res, 200, out);
+async function handleApi(req, res, urlObj) {
+  const method = req.method || 'GET';
+  if (method === 'GET' && urlObj.pathname === '/api/bootstrap') {
+    return handleBootstrap(res, urlObj);
   }
-
-  if (method === 'POST' && pathname === '/api/jobs/cancel') {
-    const body = await readJsonBody(req);
-    if (body.bizRunId) {
-      await cancelBizModelRun(String(body.bizRunId));
-    }
-    if (body.jobId) {
-      updateModelJob(String(body.jobId), { status: 'cancelled', message: '已由用户手动取消' });
-    }
-    return sendJson(res, 200, { ok: true });
+  const handler = method === 'POST' ? POST_ROUTES[urlObj.pathname] : undefined;
+  if (!handler) {
+    return sendJson(res, 404, { ok: false, error: `未知接口: ${method} ${urlObj.pathname}` });
   }
-
-  return sendJson(res, 404, { ok: false, error: `未知接口: ${method} ${pathname}` });
+  const body = await readJsonBody(req);
+  const result = await handler(body);
+  return sendJson(res, 200, { ok: true, ...result });
 }
 
 function serveStatic(res, pathname) {
@@ -333,17 +304,15 @@ function serveStatic(res, pathname) {
     sendJson(res, 403, { ok: false, error: 'Forbidden' });
     return;
   }
-
   let filePath = safeTarget;
   if (!existsSync(filePath) || !statSync(filePath).isFile()) {
     filePath = join(PUBLIC_DIR, 'index.html');
   }
   if (!existsSync(filePath)) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><html><body><h2>GEO Workbench UI Building...</h2></body></html>');
+    res.end('<!doctype html><html><body><h2>GEO 工作台界面尚未构建</h2></body></html>');
     return;
   }
-
   const ext = extname(filePath).toLowerCase();
   res.writeHead(200, {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
@@ -356,15 +325,9 @@ export function startHttpServer(port = defaultPort()) {
   ensureHome();
   const server = http.createServer(async (req, res) => {
     try {
-      const urlObj = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
       if (urlObj.pathname === '/health') {
-        sendJson(res, 200, {
-          ok: true,
-          service: 'cizhenyu-geo',
-          pid: process.pid,
-          port,
-          stamp: STAMP,
-        });
+        sendJson(res, 200, { ok: true, service: 'cizhenyu-geo', pid: process.pid, port, stamp: STAMP });
         return;
       }
       if (urlObj.pathname.startsWith('/api/')) {
@@ -380,15 +343,17 @@ export function startHttpServer(port = defaultPort()) {
   return new Promise((resolvePromise, rejectPromise) => {
     server.once('error', rejectPromise);
     server.listen(port, '127.0.0.1', () => {
-      writeFileSync(pidPath(), String(process.pid), 'utf8');
-      writeFileSync(portPath(), String(port), 'utf8');
+      if (port) {
+        writeFileSync(pidPath(), String(process.pid), 'utf8');
+        writeFileSync(portPath(), String(port), 'utf8');
+      }
       startBackgroundScheduler();
       resolvePromise(server);
     });
   });
 }
 
-if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('server.mjs')) {
+if (process.argv[1]?.endsWith('server.mjs')) {
   startHttpServer().then((srv) => {
     const shutdown = () => {
       stopBackgroundScheduler();

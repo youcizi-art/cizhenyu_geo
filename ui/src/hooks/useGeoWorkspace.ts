@@ -1,6 +1,6 @@
 /**
  * GEO 工作台核心业务状态与操作自定义 Hook
- * 封装项目切换、自动轮询后台业务模型任务、全局轻提示与业务动作调度。
+ * 封装 Deploy 真实项目切换、自动轮询后台 AI 任务、全局轻提示与全部业务操作。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -12,6 +12,9 @@ import {
   fanoutPromptsApi,
   fetchBootstrap,
   generateDraftApi,
+  kbDocumentsListApi,
+  kbDocumentsSaveApi,
+  kbSearchApi,
   openExternalUrl,
   publishDraftToCmsApi,
   publishTruthArtifactApi,
@@ -26,6 +29,7 @@ import {
 import type {
   BootstrapResponse,
   ContentDraft,
+  KbDocumentSummary,
   ProjectProfile,
   TrackingPrompt,
 } from '../types/geo';
@@ -35,9 +39,6 @@ export interface ToastNotice {
   text: string;
 }
 
-/**
- * 管理整个 GEO 工作台的项目快照、加载态与领域动作
- */
 export function useGeoWorkspace() {
   const initialProjectId = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -64,7 +65,7 @@ export function useGeoWorkspace() {
         const pid = targetProjectId ?? selectedProjectId;
         const res = await fetchBootstrap(pid || undefined);
         setData(res);
-        setSelectedProjectId(res.workspace.projectId);
+        setSelectedProjectId(res.workspace?.projectId || '');
       } catch (err) {
         showNotice('error', err instanceof Error ? err.message : String(err));
       } finally {
@@ -79,14 +80,13 @@ export function useGeoWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 当存在运行中的后台随包模型任务时，每 3.5 秒静默刷新一次快照
   const hasRunningJobs = useMemo(
-    () => Boolean(data?.workspace.jobs.some((j) => j.status === 'running')),
+    () => Boolean(data?.workspace?.jobs.some((j) => j.status === 'running')),
     [data]
   );
 
   useEffect(() => {
-    if (!hasRunningJobs) return undefined;
+    if (!hasRunningJobs || !selectedProjectId) return undefined;
     const timer = window.setInterval(() => {
       void reload(selectedProjectId, true);
     }, 3500);
@@ -97,7 +97,8 @@ export function useGeoWorkspace() {
     async (nextProjectId: string) => {
       setSelectedProjectId(nextProjectId);
       const url = new URL(window.location.href);
-      url.searchParams.set('projectId', nextProjectId);
+      if (nextProjectId) url.searchParams.set('projectId', nextProjectId);
+      else url.searchParams.delete('projectId');
       window.history.replaceState({}, '', url.toString());
       await reload(nextProjectId);
     },
@@ -106,6 +107,10 @@ export function useGeoWorkspace() {
 
   const runAction = useCallback(
     async <T,>(actionKey: string, fn: () => Promise<T>, successMsg?: string): Promise<T | null> => {
+      if (!selectedProjectId) {
+        showNotice('error', '请先在左下角选择一个磁帧鱼项目');
+        return null;
+      }
       setBusyAction(actionKey);
       try {
         const result = await fn();
@@ -124,7 +129,7 @@ export function useGeoWorkspace() {
 
   const saveProfile = useCallback(
     (profile: Partial<ProjectProfile>) =>
-      runAction('saveProfile', () => saveProfileApi(selectedProjectId, profile), '企业可信事实档案已保存'),
+      runAction('saveProfile', () => saveProfileApi(selectedProjectId, profile), '品牌资料已保存'),
     [runAction, selectedProjectId]
   );
 
@@ -143,7 +148,7 @@ export function useGeoWorkspace() {
       runAction(
         'extractSite',
         () => extractProfileFromSiteApi(selectedProjectId, siteUrl),
-        '已从官网提取品牌标题、产品线索与认证词'
+        '已自动从官网读取品牌介绍、产品与资质'
       ),
     [runAction, selectedProjectId]
   );
@@ -153,21 +158,18 @@ export function useGeoWorkspace() {
       runAction(
         'publishTruth',
         () => publishTruthArtifactApi(selectedProjectId),
-        '已将可信事实档案归档至项目工件池，供下游业务模型共享'
+        '已同步到磁帧鱼项目资料库，其他工具也能共用'
       ),
     [runAction, selectedProjectId]
   );
 
   const addPrompts = useCallback(
     (items: Array<Partial<TrackingPrompt>>) =>
-      runAction(
-        'addPrompts',
-        async () => {
-          const res = await addPromptsApi(selectedProjectId, items);
-          showNotice('success', `成功新增 ${res.added} 条买家追踪提问`);
-          return res;
-        }
-      ),
+      runAction('addPrompts', async () => {
+        const res = await addPromptsApi(selectedProjectId, items);
+        showNotice('success', `已添加 ${res.added} 条客户常问问题`);
+        return res;
+      }),
     [runAction, selectedProjectId, showNotice]
   );
 
@@ -178,7 +180,7 @@ export function useGeoWorkspace() {
   );
 
   const removePrompt = useCallback(
-    (id: string) => runAction('deletePrompt', () => deletePromptApi(id), '已移除该条提问'),
+    (id: string) => runAction('deletePrompt', () => deletePromptApi(id), '已删除该问题'),
     [runAction]
   );
 
@@ -187,9 +189,9 @@ export function useGeoWorkspace() {
       runAction('fanout', async () => {
         const res = await fanoutPromptsApi(selectedProjectId, countries, preferBizModel);
         if (res.mode === 'async_biz_model') {
-          showNotice('info', '已启动随包业务模型后台裂变任务，完成后将自动入库');
+          showNotice('info', 'AI 正在后台帮您生成客户常问问题，稍候自动刷新');
         } else {
-          showNotice('success', `买家多角色提问裂变完成，新增 ${res.added ?? 0} 条高意图提问`);
+          showNotice('success', `已为您生成 ${res.added ?? 0} 条海外客户常问问题`);
         }
         return res;
       }),
@@ -201,31 +203,24 @@ export function useGeoWorkspace() {
       runAction(
         'visibilityRun',
         () => runVisibilityCheckApi(selectedProjectId, promptIds),
-        'AI 搜索可见性探测已完成并更新机会池'
+        'AI 推荐检测已完成，结果已更新'
       ),
     [runAction, selectedProjectId]
   );
 
   const runAudit = useCallback(
     (siteUrl?: string) =>
-      runAction(
-        'techAudit',
-        () => runTechAuditApi(selectedProjectId, siteUrl),
-        '独立站 6 维 AEO 技术就绪度诊断完成'
-      ),
+      runAction('techAudit', () => runTechAuditApi(selectedProjectId, siteUrl), '网站体检已完成'),
     [runAction, selectedProjectId]
   );
 
   const writeLocalLlms = useCallback(
     (siteKey: string, llmsTxt: string) =>
-      runAction(
-        'writeLlms',
-        async () => {
-          const res = await writeLocalLlmsTxtApi(siteKey, llmsTxt);
-          showNotice('success', `已写入本地站点：${res.filePath}`);
-          return res;
-        }
-      ),
+      runAction('writeLlms', async () => {
+        const res = await writeLocalLlmsTxtApi(siteKey, llmsTxt);
+        showNotice('success', `已将网站说明书写入：${res.filePath}`);
+        return res;
+      }),
     [runAction, showNotice]
   );
 
@@ -240,9 +235,9 @@ export function useGeoWorkspace() {
       runAction('generateDraft', async () => {
         const res = await generateDraftApi({ projectId: selectedProjectId, ...params });
         if (res.mode === 'async_biz_model') {
-          showNotice('info', '已提交随包业务模型撰写夺位内容，可在顶栏查看实时进度');
+          showNotice('info', 'AI 正在后台撰写文章，完成后会自动出现在列表中');
         } else {
-          showNotice('success', 'GEO 夺位文章已生成并完成质量门禁校验');
+          showNotice('success', '文章已生成并完成发布前质检');
         }
         return res;
       }),
@@ -254,13 +249,13 @@ export function useGeoWorkspace() {
       runAction(
         'saveDraft',
         () => saveDraftApi({ ...draft, projectId: selectedProjectId }),
-        '草稿已保存并重新核算质量门禁得分'
+        '文章已保存并重新完成质检'
       ),
     [runAction, selectedProjectId]
   );
 
   const removeDraft = useCallback(
-    (id: string) => runAction('deleteDraft', () => deleteDraftApi(id), '草稿已删除'),
+    (id: string) => runAction('deleteDraft', () => deleteDraftApi(id), '已删除文章'),
     [runAction]
   );
 
@@ -270,15 +265,15 @@ export function useGeoWorkspace() {
         'publishCms',
         () => publishDraftToCmsApi(params),
         params.mode === 'publish'
-          ? '已正式发布至 Payload CMS 并开启 7 天后可见性自动复测！'
-          : '已推送至 Payload CMS 草稿箱'
+          ? '已正式发布到官网，并将在 7 天后自动复查 AI 推荐效果'
+          : '已推送到官网后台草稿箱'
       ),
     [runAction]
   );
 
   const cancelJob = useCallback(
     (jobId: string, bizRunId: string) =>
-      runAction('cancelJob', () => cancelJobApi(jobId, bizRunId), '已中止后台任务'),
+      runAction('cancelJob', () => cancelJobApi(jobId, bizRunId), '已取消后台任务'),
     [runAction]
   );
 
@@ -291,6 +286,39 @@ export function useGeoWorkspace() {
       }
     },
     [showNotice]
+  );
+
+  const kbSearch = useCallback(
+    async (query: string) => {
+      const res = await kbSearchApi(selectedProjectId, query);
+      return {
+        hits: Array.isArray(res.hits) ? res.hits : [],
+        count: Number(res.count || 0),
+        error: res.error,
+      };
+    },
+    [selectedProjectId]
+  );
+
+  const kbListDocuments = useCallback(
+    async (search?: string) => {
+      const res = await kbDocumentsListApi(selectedProjectId, undefined, search);
+      return {
+        documents: (Array.isArray(res.documents) ? res.documents : []) as KbDocumentSummary[],
+        count: Number(res.count || 0),
+      };
+    },
+    [selectedProjectId]
+  );
+
+  const kbSaveDocument = useCallback(
+    (doc: { title: string; content: string; domain?: string; lang?: string }) =>
+      runAction(
+        'kbSave',
+        () => kbDocumentsSaveApi(selectedProjectId, doc),
+        '已写入 CRM 知识库（权限跟随当前 CRM 登录账号）'
+      ),
+    [runAction, selectedProjectId]
   );
 
   return {
@@ -318,5 +346,8 @@ export function useGeoWorkspace() {
     publishDraftCms,
     cancelJob,
     openUrl,
+    kbSearch,
+    kbListDocuments,
+    kbSaveDocument,
   };
 }

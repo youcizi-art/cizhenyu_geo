@@ -195,3 +195,36 @@ export function cancelJobApi(jobId: string, bizRunId: string): Promise<{ ok: boo
     body: JSON.stringify({ jobId, bizRunId }),
   });
 }
+
+export function kbSearchApi(
+  projectId: string,
+  query: string,
+  siteId?: string
+): Promise<{ ok: boolean; hits?: unknown[]; count?: number; error?: string }> {
+  return requestJson('/api/kb/search', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, query, siteId }),
+  });
+}
+
+export function kbDocumentsListApi(
+  projectId: string,
+  siteId?: string,
+  search?: string
+): Promise<{ ok: boolean; documents?: unknown[]; count?: number }> {
+  return requestJson('/api/kb/documents/list', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, siteId, search }),
+  });
+}
+
+export function kbDocumentsSaveApi(
+  projectId: string,
+  document: { id?: string; title: string; content: string; domain?: string; lang?: string },
+  siteId?: string
+): Promise<{ ok: boolean }> {
+  return requestJson('/api/kb/documents/save', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, siteId, document, confirm: true }),
+  });
+}

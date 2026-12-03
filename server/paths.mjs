@@ -78,9 +78,9 @@ export function resolveCredentialsDir() {
   return join(resolveSystemRoot(), 'credentials');
 }
 
-export function resolveSitesRoot(bridgeSitesDir = '') {
-  if (bridgeSitesDir && String(bridgeSitesDir).trim()) {
-    return resolve(String(bridgeSitesDir).trim());
+export function resolveSitesRoot(sitesRootOverride = '') {
+  if (sitesRootOverride && String(sitesRootOverride).trim()) {
+    return resolve(String(sitesRootOverride).trim());
   }
   const envSites = String(process.env.CIZHENYU_SITES_DIR || '').trim();
   if (envSites) return resolve(envSites);

@@ -148,6 +148,11 @@ export function getDb() {
     );
     CREATE INDEX IF NOT EXISTS idx_jobs_project ON model_jobs(project_id, created_at DESC);
   `);
+  try {
+    db.exec(`ALTER TABLE project_profiles ADD COLUMN crm_site_id TEXT NOT NULL DEFAULT ''`);
+  } catch {
+    // column already exists
+  }
   sharedDb = db;
   return db;
 }
@@ -168,6 +173,7 @@ function hydrateProfile(row, projectId) {
       brandAliases: [],
       siteUrl: '',
       siteKey: '',
+      crmSiteId: '',
       industry: '',
       targetCountries: ['US'],
       coreProducts: [],
@@ -186,6 +192,7 @@ function hydrateProfile(row, projectId) {
     brandAliases: parseJsonSafe(row.brand_aliases_json, []),
     siteUrl: row.site_url,
     siteKey: row.site_key,
+    crmSiteId: row.crm_site_id || '',
     industry: row.industry,
     targetCountries: parseJsonSafe(row.target_countries_json, ['US']),
     coreProducts: parseJsonSafe(row.core_products_json, []),
@@ -225,16 +232,17 @@ export function saveProjectProfile(projectId, patch) {
   const db = getDb();
   db.prepare(`
     INSERT INTO project_profiles (
-      project_id, project_name, brand_name, brand_aliases_json, site_url, site_key,
+      project_id, project_name, brand_name, brand_aliases_json, site_url, site_key, crm_site_id,
       industry, target_countries_json, core_products_json, certifications_json,
       verified_facts_json, competitors_json, schedule_hours, last_scheduled_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id) DO UPDATE SET
       project_name = excluded.project_name,
       brand_name = excluded.brand_name,
       brand_aliases_json = excluded.brand_aliases_json,
       site_url = excluded.site_url,
       site_key = excluded.site_key,
+      crm_site_id = excluded.crm_site_id,
       industry = excluded.industry,
       target_countries_json = excluded.target_countries_json,
       core_products_json = excluded.core_products_json,
@@ -251,6 +259,7 @@ export function saveProjectProfile(projectId, patch) {
     JSON.stringify(Array.isArray(next.brandAliases) ? next.brandAliases : []),
     String(next.siteUrl || ''),
     String(next.siteKey || ''),
+    String(next.crmSiteId || ''),
     String(next.industry || ''),
     JSON.stringify(Array.isArray(next.targetCountries) && next.targetCountries.length ? next.targetCountries : ['US']),
     JSON.stringify(Array.isArray(next.coreProducts) ? next.coreProducts : []),

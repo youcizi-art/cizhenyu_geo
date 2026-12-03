@@ -1,14 +1,15 @@
 /**
- * 外贸 GEO 自动优化平台 — 前后端共享领域类型定义
+ * 外贸 GEO 工作台 — 前后端共享领域类型定义
  */
 
-export type TabKey = 'dashboard' | 'truth' | 'visibility' | 'audit' | 'studio';
+export type TabKey = 'overview' | 'tracking' | 'content' | 'questions' | 'knowledge' | 'sitecheck' | 'brand';
 
 export interface ProjectSummary {
   id: string;
   name: string;
-  siteKey?: string;
-  siteUrl?: string;
+  siteKey: string;
+  siteUrl: string;
+  cmsLinked: boolean;
 }
 
 export interface ProjectProfile {
@@ -18,6 +19,8 @@ export interface ProjectProfile {
   brandAliases: string[];
   siteUrl: string;
   siteKey: string;
+  /** CRM chatonline 站点 ID（知识库）；空则回退 siteKey */
+  crmSiteId: string;
   industry: string;
   targetCountries: string[];
   coreProducts: string[];
@@ -27,6 +30,16 @@ export interface ProjectProfile {
   scheduleHours: number;
   lastScheduledAt: string;
   updatedAt: string;
+}
+
+export interface KbDocumentSummary {
+  id: string;
+  title: string;
+  domain?: string;
+  lang?: string;
+  status?: string;
+  chunks_count?: number;
+  updated_at?: number;
 }
 
 export interface TrackingPrompt {
@@ -211,9 +224,10 @@ export interface BootstrapResponse {
   bridge: {
     connected: boolean;
     error: string;
+    toolIds?: string[];
   };
   projects: ProjectSummary[];
   probeEndpoints: ProbeEndpointInfo[];
   cmsCollections: string[];
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceSnapshot | null;
 }

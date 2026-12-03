@@ -1,14 +1,15 @@
-# 磁帧鱼外贸 GEO 自动优化平台 (`cizhenyu-geo`)
+# 磁帧鱼 SEO·GEO 站上增长工作台 (`cizhenyu-geo`)
 
-面向外贸 B2B 独立站的一站式 **GEO（Generative Engine Optimization）智能工作台**，遵循磁帧鱼工具协议 `protocolVersion: 1` 与随包业务模型协议。
+面向外贸 B2B 独立站的 **SEO / GEO 一体化运营工作台**（技术 id 仍为 `geo`）。Deploy 提供底座与桥接；**知识真源在 CRM**（chatonline）；**展示内容在 CMS**（payload → Astro 前台）。
 
 ## 核心架构特性
 
-- **零外部运行时依赖后端**：基于 Node.js 22+ 原生 `node:sqlite` 与 `node:http`，安装轻量、启动迅速（默认端口 `20210`）。
-- **随包无头 AI 业务模型 (`models/geo-automation-engine`)**：安装工具时自动同步至磁帧鱼业务模型库，提供买家多角色提问裂变、引用差距归因、事实锚定内容生成与站点结构化资产定制四大专项 Skill。
-- **双模 AI 可见性探测**：既支持选配 OpenRouter / Perplexity 多引擎并发探测，也自动兼容本机 `free-token` 轮换网关与 `DataForSEO` 搜索引用探测。
-- **确定性技术审计与质量门禁**：内置 6 维独立站 AI 就绪度扫描器（自动生成 `llms.txt` 与复合 JSON-LD）以及 5 维外贸合规与防幻觉质量门禁（Quality Gate）。
-- **Payload CMS 直发与 7 天复测闭环**：通过 Deploy 本机能力桥联动 `cmsmcp` 推送草稿或正式发布刷新缓存，并自动安排周期巡检与发布后效果复测。
+- **零外部运行时依赖后端**：基于 Node.js 22+ 原生 `node:sqlite` 与 `node:http`（默认端口 `20210`）；本地只存运行态，不自建知识库正文仓。
+- **CRM 知识库打通**：经 `crmmcp` 检索/写入知识文档；成文前注入 KB 证据；权限跟随 CRM 登录账号。
+- **CMS 展示发布**：经 `cmsmcp` 写入文章等集合，对齐 `_geo.short_answer`（BLUF）与正文；发布后 revalidate 前台。
+- **随包业务模型 (`geo-automation-engine`)**：提问裂变、差距归因、夺位内容、站点结构化 Skill。
+- **双模 AI 可见性 + 技术体检 / 质量门禁**：LLM/DataForSEO 探测、llms.txt/Schema 审计、防幻觉门禁与 7 天复测。
+- **SEO 监测**：总览占位，下一期接入 GSC/词量完整 UI（与 GEO 同台，不另造 SEO 平台）。
 
 ## 常用开发命令
 

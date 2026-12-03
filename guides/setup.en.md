@@ -1,11 +1,22 @@
-# GEO Automation Platform — Setup & Guide
+# SEO·GEO Site Growth Workbench — Setup
 
-The **Cizhenyu B2B Export GEO Platform** combines an interactive Workbench UI with the bundled `geo-automation-engine` headless business model to help B2B websites earn citations across ChatGPT, Perplexity, and Google AI Overviews.
+The **Cizhenyu SEO·GEO workbench** (tool id: `geo`) runs on Deploy’s bridge. **Knowledge lives in CRM**; **customer-facing content lives in CMS → frontend**.
 
-## Quick Workflow
+## Quick workflow
 
-1. **Enterprise Truth Base**: Sync verified company profiles, certifications, and competitor lists from the project artifact pool or extract directly from your website.
-2. **Buyer Persona Prompt Fan-Out**: Generate high-intent non-branded buyer queries across Procurement, Engineering, and Distributor personas.
-3. **Dual-Mode Visibility Tracking**: Automatically reuses your local Free-Token gateway and DataForSEO SERP grounding, or optionally connects to OpenRouter / Perplexity Sonar APIs.
-4. **AEO Technical Readiness Audit**: Instant 6-dimension audit covering AI crawler access (`robots.txt`), `llms.txt`, and `JSON-LD` schemas.
-5. **Quality-Gated Content & CMS Publishing**: Generate fact-anchored articles with BLUF summaries, Markdown comparison tables, FAQs, and JSON-LD, pass the deterministic 0–100 Quality Gate, and publish directly to Payload CMS.
+1. Sign in to **CMS** and **CRM** in Deploy; install `cmsmcp`, `crmmcp`, `dataforseo`, `firecrawl`.
+2. Set CMS `siteKey` and CRM knowledge `site_id` under Connections.
+3. Use **Knowledge** to search/save documents via `crmmcp` (permissions follow the CRM login; no extra ACL in the workbench).
+4. Build buyer questions → run AI visibility checks.
+5. Generate dual SEO/GEO drafts (KB evidence injected) → quality gate → publish via `cmsmcp` (`_geo.short_answer` + body) → revalidate → 7-day recheck.
+6. SEO analytics UI is a **placeholder** this phase (GSC/volume next).
+
+## Commands
+
+```bash
+npm start
+npm run status
+npm stop
+npm run ui:build
+npm test
+```

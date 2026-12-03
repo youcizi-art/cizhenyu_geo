@@ -314,12 +314,12 @@ export async function runSiteTechAudit(projectId, overrideUrl = '') {
 /**
  * 将审核确认后的 llms.txt 写入本地独立站工程 public/llms.txt（需显式 confirm=true）
  */
-export function writeLlmsTxtToLocalSite(siteKey, llmsTxtContent, bridgeSitesDir = '') {
+export function writeLlmsTxtToLocalSite(siteKey, llmsTxtContent, sitesRootOverride = '') {
   const safeKey = String(siteKey || '').trim();
   if (!/^[a-zA-Z0-9_-]+$/.test(safeKey)) {
     throw new Error('缺少合法的本地站点标识 siteKey（仅允许字母、数字、下划线与连字符）');
   }
-  const sitesRoot = resolveSitesRoot(bridgeSitesDir);
+  const sitesRoot = resolveSitesRoot(sitesRootOverride);
   const siteDir = resolve(sitesRoot, safeKey);
   if (!existsSync(siteDir)) {
     throw new Error(`未找到本地站点目录：${siteDir}`);

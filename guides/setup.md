@@ -1,13 +1,32 @@
-# GEO 自动优化平台 — 配置与使用指南
+# SEO·GEO 站上增长工作台 — 配置与使用指南
 
-欢迎使用**磁帧鱼外贸 GEO 自动优化平台**。本工具结合「平台型可视化工作台」与随包无头业务模型 `geo-automation-engine`，帮助外贸独立站在 ChatGPT、Perplexity 与 Google AI Overviews 等生成式搜索中持续提升品牌可见性与精准询盘转化。
+欢迎使用**磁帧鱼 SEO·GEO 站上增长工作台**（技术 id：`geo`）。Deploy 提供底座与桥接；**知识真源在 CRM**；**展示内容在 CMS → 前台站点**。
 
-## 一、快速上手五步闭环
+## 一、快速上手闭环
 
-1. **同步企业可信事实底座**：在「企业事实与提问」页，点击「从项目工件池同步」自动导入上游业务模型归档的《客户资料档案》《产品报告》《竞品名单》，或输入企业官网 URL 自动提取认证资质与主营产品。
-2. **买家多角色提问裂变（Persona Fan-Out）**：围绕海外采购总监、研发工程师与区域进口批发商三类角色，一键裂变无品牌高意图采购提问词。
-3. **双模可见性探测与差距归因**：
-   - **零配置自动模式**：默认自动复用本机 `Free Token` 网关以及工具箱中的 `DataForSEO` 搜索信源工具；
-   - **多引擎增强模式**：可在工具设置中选填 OpenRouter 或 Perplexity API Key，并发探测多个主流联网大模型。
-4. **站点 AEO 技术就绪度审计**：0 Token 秒级检测 `robots.txt`（GPTBot/PerplexityBot/ClaudeBot 放行状态）、`llms.txt` 与首页 JSON-LD Schema，支持将生成的标准 `llms.txt` 一键写入本地站点目录。
-5. **夺位内容生成、质量门禁与 CMS 直发**：针对「竞品被引用而我方缺席」的空白提问一键生成结构化英文落地页（含 BLUF 摘要、参数对比表、FAQ 与 JSON-LD），通过 0–100 质量门禁核验后一键推送至 Payload CMS 并自动安排 7 天后复测。
+1. **Deploy 登录**：打开磁帧鱼客户端，登录 **CMS** 与 **CRM**；确保工具箱已安装 `cmsmcp`、`crmmcp`、`dataforseo`、`firecrawl`。
+2. **连接与资料**：填写官网、CMS siteKey；填写 **CRM 站点 ID（site_id）**（知识库按站点隔离）。
+3. **知识库**：在「知识库」页检索/写入文档（经 crmmcp 直达 CRM）。权限跟随当前 CRM 登录账号，工作台不做额外拦权。
+4. **客户问题与 AI 可见性**：裂变买家提问 → 检测品牌是否被 AI 引用。
+5. **内容任务**：针对缺口生成双优文案（成文前注入 KB 证据）→ 质量门禁 → 经 cmsmcp 写入 CMS（含 `_geo.short_answer`）→ revalidate 前台；7 天后复测。
+6. **SEO 监测**：总览中为占位，下一期接入 GSC/词量完整 UI。
+
+## 二、依赖说明
+
+| 依赖 | 作用 |
+|------|------|
+| Deploy bridge | 项目、业务模型、MCP 中转 |
+| crmmcp | 知识库 search / documents_save 等 |
+| cmsmcp | 草稿/发布/revalidate |
+| dataforseo / firecrawl | 搜索引用与网页抓取（可选增强） |
+| geo-automation-engine | 随包业务模型 Skill |
+
+## 三、常用命令
+
+```bash
+npm start
+npm run status
+npm stop
+npm run ui:build
+npm test
+```

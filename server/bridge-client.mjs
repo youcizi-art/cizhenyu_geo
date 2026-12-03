@@ -1,98 +1,137 @@
 /**
  * Deploy 本机能力桥（127.0.0.1:13991）客户端封装
- * 负责读取当前项目上下文、同步项目工件池、调用 MCP 工具及无头编排随包业务模型。
+ * 负责读取 Deploy 真实运营项目、同步项目工件池、调用 MCP 工具及无头编排随包业务模型。
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { resolveCredentialsDir } from './paths.mjs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { ROOT, resolveCredentialsDir } from './paths.mjs';
 
-/**
- * 解析能力桥连接地址与鉴权 Token（优先读取环境变量，回退读取 credentials/.deploy-bridge.json）
- */
-export function resolveBridgeAuth() {
-  let baseUrl = String(process.env.CIZHENYU_DEPLOY_BRIDGE_URL || '').trim();
-  let token = String(process.env.CIZHENYU_DEPLOY_BRIDGE_TOKEN || '').trim();
+const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:13991';
+const BRIDGE_FILE = '.deploy-bridge.json';
 
-  if (!baseUrl || !token) {
-    const bridgeFile = join(resolveCredentialsDir(), '.deploy-bridge.json');
-    if (existsSync(bridgeFile)) {
-      try {
-        const parsed = JSON.parse(readFileSync(bridgeFile, 'utf8'));
-        if (!baseUrl && parsed?.url) baseUrl = String(parsed.url).trim();
-        if (!token && parsed?.token) token = String(parsed.token).trim();
-      } catch {
-        // 忽略损坏的桥接凭据文件
-      }
-    }
-  }
+// NOTE: 记住上一次鉴权成功的凭据，避免每次请求都逐个尝试
+let lastGoodAuth = null;
 
-  return {
-    baseUrl: (baseUrl || 'http://127.0.0.1:13991').replace(/\/$/, ''),
-    token,
-  };
+function bridgeFileCandidates() {
+  const dirs = new Set();
+  const authDir = String(process.env.CIZHENYU_AUTH_DIR || '').trim();
+  if (authDir) dirs.add(resolve(authDir));
+  const sysRoot = String(process.env.CIZHENYU_SYSTEM_ROOT || '').trim();
+  if (sysRoot) dirs.add(join(resolve(sysRoot), 'credentials'));
+  dirs.add(resolveCredentialsDir());
+  // 工具安装在 {systemRoot}/scripts/geo 时，上两级即系统根
+  dirs.add(resolve(ROOT, '..', '..', 'credentials'));
+  return [...dirs].map((d) => join(d, BRIDGE_FILE));
 }
 
-async function requestBridge(method, path, body = undefined, timeoutMs = 25000) {
-  const { baseUrl, token } = resolveBridgeAuth();
-  if (!token) {
-    throw new Error('未检测到 Deploy 能力桥鉴权令牌（请先打开磁帧鱼客户端）');
+/**
+ * 汇总所有可用的能力桥凭据：
+ * Deploy 每次重启都会生成新 Token 并重写凭据文件，而工具进程环境变量可能仍是旧值，
+ * 因此优先使用最新写入的凭据文件，环境变量作为兜底。
+ */
+export function resolveBridgeCandidates() {
+  const fromFiles = [];
+  for (const file of bridgeFileCandidates()) {
+    if (!existsSync(file)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      const token = String(parsed?.token || '').trim();
+      if (!token) continue;
+      fromFiles.push({
+        baseUrl: String(parsed?.baseUrl || parsed?.url || DEFAULT_BRIDGE_URL).replace(/\/$/, ''),
+        token,
+        mtime: statSync(file).mtimeMs,
+      });
+    } catch {
+      // 忽略损坏的凭据文件，继续尝试其他候选
+    }
+  }
+  fromFiles.sort((a, b) => b.mtime - a.mtime);
+
+  const list = fromFiles.map(({ baseUrl, token }) => ({ baseUrl, token }));
+  const envToken = String(process.env.CIZHENYU_DEPLOY_BRIDGE_TOKEN || '').trim();
+  if (envToken) {
+    list.push({
+      baseUrl: String(process.env.CIZHENYU_DEPLOY_BRIDGE_URL || DEFAULT_BRIDGE_URL).replace(/\/$/, ''),
+      token: envToken,
+    });
   }
 
+  const seen = new Set();
+  return list.filter((c) => {
+    if (seen.has(c.token)) return false;
+    seen.add(c.token);
+    return true;
+  });
+}
+
+async function sendOnce(auth, method, path, body, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const headers = {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    };
+    const headers = { Authorization: `Bearer ${auth.token}`, Accept: 'application/json' };
     let payload;
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       payload = JSON.stringify(body);
     }
-
-    const res = await fetch(`${baseUrl}${path}`, {
+    const res = await fetch(`${auth.baseUrl}${path}`, {
       method,
       headers,
       body: payload,
       signal: controller.signal,
     });
-
     const text = await res.text();
-    let data = null;
+    let data = {};
     try {
       data = text ? JSON.parse(text) : {};
     } catch {
-      throw new Error(`能力桥返回非 JSON 响应 (${res.status}): ${text.slice(0, 180)}`);
+      throw new Error(`磁帧鱼客户端返回了无法识别的数据 (${res.status})`);
     }
-
-    if (!res.ok || data?.ok === false) {
-      throw new Error(data?.error || data?.message || `能力桥请求失败 (${res.status})`);
+    return { status: res.status, data };
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new Error('连接磁帧鱼客户端超时，请稍后重试');
+    if (String(err?.cause?.code || '').includes('ECONNREFUSED')) {
+      throw new Error('磁帧鱼客户端未运行，请先打开磁帧鱼客户端');
     }
-    return data;
+    throw err;
   } finally {
     clearTimeout(timer);
   }
 }
 
-/**
- * 安全探测能力桥上下文，离线时不抛异常，方便单机离线调试与降级展示
- */
-export async function getContextSafe() {
-  try {
-    const data = await requestBridge('GET', '/v1/context', undefined, 4000);
-    return { connected: true, context: data?.context || data };
-  } catch (err) {
-    return { connected: false, error: String(err?.message || err), context: null };
+async function requestBridge(method, path, body = undefined, timeoutMs = 25000) {
+  const candidates = lastGoodAuth
+    ? [lastGoodAuth, ...resolveBridgeCandidates().filter((c) => c.token !== lastGoodAuth.token)]
+    : resolveBridgeCandidates();
+  if (!candidates.length) {
+    throw new Error('未找到磁帧鱼客户端的连接凭据，请先打开磁帧鱼客户端');
   }
+
+  for (const auth of candidates) {
+    const { status, data } = await sendOnce(auth, method, path, body, timeoutMs);
+    if (status === 401) {
+      if (lastGoodAuth?.token === auth.token) lastGoodAuth = null;
+      continue;
+    }
+    if (status >= 400 || data?.ok === false) {
+      throw new Error(data?.message || data?.error || `磁帧鱼客户端请求失败 (${status})`);
+    }
+    lastGoodAuth = auth;
+    return data;
+  }
+  throw new Error('磁帧鱼客户端连接凭据已过期，请重启磁帧鱼客户端后再试');
 }
 
-export async function listProjectsSafe() {
+/**
+ * 读取 Deploy 中真实的运营项目列表（同时作为连接状态探测）
+ */
+export async function fetchDeployProjects() {
   try {
-    const data = await requestBridge('GET', '/v1/projects', undefined, 5000);
-    return Array.isArray(data?.projects) ? data.projects : [];
-  } catch {
-    return [];
+    const data = await requestBridge('GET', '/v1/projects', undefined, 6000);
+    return { connected: true, error: '', projects: Array.isArray(data?.projects) ? data.projects : [] };
+  } catch (err) {
+    return { connected: false, error: String(err?.message || err), projects: [] };
   }
 }
 
@@ -115,11 +154,7 @@ export async function listProjectArtifacts(projectId, options = {}) {
 }
 
 export async function readProjectArtifact(projectId, artifactId, jsonPointer = undefined) {
-  return requestBridge('POST', '/v1/projects/artifacts/read', {
-    projectId,
-    artifactId,
-    jsonPointer,
-  });
+  return requestBridge('POST', '/v1/projects/artifacts/read', { projectId, artifactId, jsonPointer });
 }
 
 export async function upsertProjectArtifact(payload) {
@@ -130,16 +165,7 @@ export async function upsertProjectArtifact(payload) {
  * 调用已安装在磁帧鱼工具箱中的任意 MCP 工具（如 dataforseo / firecrawl / cmsmcp）
  */
 export async function callMcpTool(toolId, mcpTool, args = {}, timeoutMs = 45000) {
-  return requestBridge(
-    'POST',
-    '/v1/tools/call',
-    {
-      toolId,
-      mcpTool,
-      arguments: args,
-    },
-    timeoutMs
-  );
+  return requestBridge('POST', '/v1/tools/call', { toolId, mcpTool, arguments: args }, timeoutMs);
 }
 
 export async function startBizModelRun(payload) {
@@ -147,11 +173,7 @@ export async function startBizModelRun(payload) {
 }
 
 export async function getBizModelRunStatus(runId, projectId, modelId) {
-  return requestBridge('POST', '/v1/biz-models/runs/status', {
-    runId,
-    projectId,
-    modelId,
-  });
+  return requestBridge('POST', '/v1/biz-models/runs/status', { runId, projectId, modelId });
 }
 
 export async function cancelBizModelRun(runId) {
@@ -159,18 +181,9 @@ export async function cancelBizModelRun(runId) {
 }
 
 export async function readBizModelRunOutput(projectId, modelId, runId, fileName) {
-  return requestBridge('POST', '/v1/biz-models/runs/output', {
-    projectId,
-    modelId,
-    runId,
-    fileName,
-  });
+  return requestBridge('POST', '/v1/biz-models/runs/output', { projectId, modelId, runId, fileName });
 }
 
 export async function approveBizModelRun(projectId, modelId, runId) {
-  return requestBridge('POST', '/v1/biz-models/runs/approve', {
-    projectId,
-    modelId,
-    runId,
-  });
+  return requestBridge('POST', '/v1/biz-models/runs/approve', { projectId, modelId, runId });
 }

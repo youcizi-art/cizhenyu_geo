@@ -1,12 +1,12 @@
 {
   "protocolVersion": 1,
   "id": "geo",
-  "name": "GEO 自动优化平台",
+  "name": "SEO·GEO 站上增长工作台",
   "category": "seo",
-  "tags": ["GEO", "AI搜索", "外贸获客"],
+  "tags": ["GEO", "SEO", "AI搜索", "外贸获客"],
   "tier": "recommended",
   "defaultLocale": "zh-CN",
-  "description": "面向外贸独立站的 GEO 智能工作台：覆盖企业可信事实同步、多角色买家提问裂变、AI 搜索可见性追踪、llms.txt/Schema 技术审计、AI 质量门禁与 Payload CMS 一键直发闭环。",
+  "description": "站上 SEO/GEO 一体化运营工作台：CRM 知识库检索与写入、买家提问与可见性探测、技术体检、双优文案生成与质量门禁，经 cmsmcp 发布到 CMS 前台内容（_geo.short_answer 等）。Deploy 提供底座与桥接。",
   "source": {
     "github": "https://github.com/youcizi-art/cizhenyu_geo",
     "defaultRef": "master"
@@ -95,7 +95,7 @@
     "url": "http://127.0.0.1:20210/",
     "requireService": true,
     "requiredModels": ["geo-automation-engine"],
-    "requiredTools": ["dataforseo", "firecrawl", "cmsmcp"]
+    "requiredTools": ["dataforseo", "firecrawl", "cmsmcp", "crmmcp"]
   },
   "env": [
     { "name": "CIZHENYU_AUTH_DIR", "from": "credentialsDir" },

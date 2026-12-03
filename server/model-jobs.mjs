@@ -296,7 +296,16 @@ export async function generateGeoContentDraft(projectId, params = {}) {
   const targetQuery = String(params.targetQuery || '').trim();
   if (!targetQuery) throw new Error('请指定要攻克的买家提问词（targetQuery）');
   const contentType = String(params.contentType || 'comparison_guide');
-  const cmsCollection = String(params.cmsCollection || 'posts');
+  const cmsCollection = String(params.cmsCollection || 'article');
+
+  const { safeKbEvidenceForQuery } = await import('./crm-kb-client.mjs');
+  const kbEvidence = await safeKbEvidenceForQuery(profile, targetQuery);
+  const factsForModel = {
+    ...profile,
+    crmKbEvidence: kbEvidence.evidenceText || undefined,
+    crmKbHitCount: kbEvidence.hitCount,
+    crmKbError: kbEvidence.error || undefined,
+  };
 
   if (params.preferBizModel) {
     try {
@@ -304,8 +313,12 @@ export async function generateGeoContentDraft(projectId, params = {}) {
         projectId,
         modelId: MODEL_ID,
         inputValues: {
-          brandFactsJson: JSON.stringify(profile),
-          taskParamsJson: JSON.stringify({ targetQuery, contentType }),
+          brandFactsJson: JSON.stringify(factsForModel),
+          taskParamsJson: JSON.stringify({
+            targetQuery,
+            contentType,
+            kbEvidence: kbEvidence.evidenceText || '',
+          }),
         },
         enabledSteps: ['citation_content'],
         selectedTools: ['firecrawl'],
@@ -340,8 +353,8 @@ export async function generateGeoContentDraft(projectId, params = {}) {
   }
 
   const aiDraft = await tryGenerateJsonViaGateway(
-    'You are a B2B GEO technical writer. Strictly use provided company facts without inventing certifications. Include a 50-90 word blufSummary, a Markdown comparison table in bodyMarkdown, 3+ FAQs, and valid FAQPage jsonLd string.',
-    `Company Truth Base: ${JSON.stringify(profile)}\nTarget Buyer Query: ${targetQuery}\nContent Type: ${contentType}\nOutput JSON keys: title, slug, blufSummary, bodyMarkdown, faq:[{question,answer}], jsonLd`
+    'You are a B2B SEO/GEO technical writer. Strictly use CRM knowledge evidence and company facts without inventing certifications. blufSummary must be a 50-90 word short answer suitable for CMS _geo.short_answer. Include a Markdown comparison table in bodyMarkdown, 3+ FAQs, and valid FAQPage jsonLd string.',
+    `Company profile: ${JSON.stringify(profile)}\nCRM knowledge evidence:\n${kbEvidence.evidenceText || '(none — do not invent facts)'}\nTarget Buyer Query: ${targetQuery}\nContent Type: ${contentType}\nOutput JSON keys: title, slug, blufSummary, bodyMarkdown, faq:[{question,answer}], jsonLd`
   );
 
   const rawDraft =
