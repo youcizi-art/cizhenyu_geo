@@ -1,0 +1,15 @@
+{
+  "name": "cizhenyu-geo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "磁帧鱼外贸 GEO 自动优化工作台 — AI 搜索可见性追踪、AEO 技术审计、事实锚定内容生产、质量门禁与 CMS 直发闭环",
+  "scripts": {
+    "start": "node --no-warnings manage.mjs start",
+    "stop": "node --no-warnings manage.mjs stop",
+    "status": "node --no-warnings manage.mjs status",
+    "serve": "node --no-warnings manage.mjs serve",
+    "ui:build": "npm --prefix ui run build",
+    "test": "node --no-warnings --test tests/*.test.mjs"
+  }
+}

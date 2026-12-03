@@ -1,0 +1,136 @@
+{
+  "protocolVersion": 1,
+  "id": "geo",
+  "name": "GEO 自动优化平台",
+  "category": "seo",
+  "tags": ["GEO", "AI搜索", "外贸获客"],
+  "tier": "recommended",
+  "defaultLocale": "zh-CN",
+  "description": "面向外贸独立站的 GEO 智能工作台：覆盖企业可信事实同步、多角色买家提问裂变、AI 搜索可见性追踪、llms.txt/Schema 技术审计、AI 质量门禁与 Payload CMS 一键直发闭环。",
+  "source": {
+    "github": "https://github.com/youcizi-art/cizhenyu_geo",
+    "defaultRef": "master"
+  },
+  "install": {
+    "runtime": "node",
+    "steps": [],
+    "readyCheck": [
+      "server.mjs",
+      "manage.mjs",
+      "mcp_launcher.mjs",
+      "public/index.html"
+    ]
+  },
+  "credentials": {
+    "key": "geo_probe",
+    "sidecar": "geo_probe.json",
+    "fields": [
+      {
+        "type": "label",
+        "label": "可选配置：不填密钥时将自动复用本机 Free Token 网关与 DataForSEO / Firecrawl 完成搜索引用探测。"
+      },
+      {
+        "type": "select",
+        "name": "probeProvider",
+        "label": "AI 问答探测通道",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "自动（优先本机网关 + 搜索工具）",
+            "setFields": { "probeBaseUrl": "", "probeModels": "" }
+          },
+          {
+            "value": "openrouter",
+            "label": "OpenRouter（支持 Perplexity / GPT / Gemini 多模型并发）",
+            "setFields": {
+              "probeBaseUrl": "https://openrouter.ai/api/v1",
+              "probeModels": "perplexity/sonar,openai/gpt-4o-mini,google/gemini-2.5-flash"
+            },
+            "link": { "label": "获取 OpenRouter Key", "url": "https://openrouter.ai/keys" }
+          },
+          {
+            "value": "perplexity",
+            "label": "Perplexity Sonar 官方联网接口",
+            "setFields": {
+              "probeBaseUrl": "https://api.perplexity.ai",
+              "probeModels": "sonar"
+            },
+            "link": { "label": "Perplexity API", "url": "https://www.perplexity.ai/settings/api" }
+          },
+          {
+            "value": "custom",
+            "label": "自定义 OpenAI 兼容接口",
+            "setFields": {
+              "probeBaseUrl": "https://api.openai.com/v1",
+              "probeModels": "gpt-4o-mini"
+            }
+          }
+        ]
+      },
+      {
+        "type": "input",
+        "name": "probeBaseUrl",
+        "label": "API Base URL",
+        "placeholder": "https://openrouter.ai/api/v1",
+        "visibleWhen": { "field": "probeProvider", "in": ["openrouter", "perplexity", "custom"] }
+      },
+      {
+        "type": "password",
+        "name": "probeApiKey",
+        "label": "API Key（选填）",
+        "required": false,
+        "visibleWhen": { "field": "probeProvider", "in": ["openrouter", "perplexity", "custom"] }
+      },
+      {
+        "type": "input",
+        "name": "probeModels",
+        "label": "探测模型列表（英文逗号分隔）",
+        "placeholder": "perplexity/sonar,openai/gpt-4o-mini",
+        "visibleWhen": { "field": "probeProvider", "in": ["openrouter", "perplexity", "custom"] }
+      }
+    ]
+  },
+  "workbench": {
+    "url": "http://127.0.0.1:20210/",
+    "requireService": true,
+    "requiredModels": ["geo-automation-engine"],
+    "requiredTools": ["dataforseo", "firecrawl", "cmsmcp"]
+  },
+  "env": [
+    { "name": "CIZHENYU_AUTH_DIR", "from": "credentialsDir" },
+    { "name": "CIZHENYU_WORK_ROOT", "from": "userWorkRoot" },
+    { "name": "CIZHENYU_SITES_DIR", "from": "sitesDir" }
+  ],
+  "mcp": {
+    "transport": "stdio",
+    "command": "node",
+    "args": ["mcp_launcher.mjs"],
+    "cwd": "."
+  },
+  "guides": {
+    "setup": "guides/setup.md",
+    "setupByLocale": {
+      "zh-CN": "guides/setup.md",
+      "zh": "guides/setup.md",
+      "en": "guides/setup.en.md",
+      "en-US": "guides/setup.en.md"
+    }
+  },
+  "health": {
+    "requireCredentials": false,
+    "requireReadyFiles": [
+      "server.mjs",
+      "manage.mjs",
+      "mcp_launcher.mjs",
+      "public/index.html"
+    ]
+  },
+  "actions": [],
+  "i18n": {
+    "en": {
+      "name": "GEO Automation Platform",
+      "description": "B2B export GEO workbench: factual truth base, buyer persona prompt fan-out, AI search visibility tracking, llms.txt & Schema audit, AI quality gate, and one-click Payload CMS publishing."
+    }
+  }
+}

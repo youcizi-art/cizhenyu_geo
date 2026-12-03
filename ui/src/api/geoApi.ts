@@ -1,0 +1,197 @@
+/**
+ * GEO 工作台前端 API 请求层（纯数据通信，不含 UI 状态）
+ */
+import type {
+  BootstrapResponse,
+  ContentDraft,
+  ProjectProfile,
+  TechAuditRecord,
+  TrackingPrompt,
+  WorkspaceSnapshot,
+} from '../types/geo';
+
+async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    ...options,
+  });
+  const data = await res.json();
+  if (!res.ok || data?.ok === false) {
+    throw new Error(data?.error || `请求失败 (${res.status})`);
+  }
+  return data as T;
+}
+
+/**
+ * 拉取工作台全量初始化上下文与指定项目快照
+ */
+export function fetchBootstrap(projectId?: string): Promise<BootstrapResponse> {
+  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+  return requestJson<BootstrapResponse>(`/api/bootstrap${query}`);
+}
+
+/**
+ * 调用后端在系统默认浏览器安全打开外部参考链接
+ */
+export function openExternalUrl(url: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/open-url', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  });
+}
+
+export function saveProfileApi(
+  projectId: string,
+  profile: Partial<ProjectProfile>
+): Promise<{ ok: boolean; profile: ProjectProfile }> {
+  return requestJson('/api/profile/save', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, profile }),
+  });
+}
+
+export function syncProfileFromArtifactsApi(
+  projectId: string
+): Promise<{ ok: boolean; syncedCount: number; importedPrompts: number; profile: ProjectProfile; message: string }> {
+  return requestJson('/api/profile/sync-artifacts', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function extractProfileFromSiteApi(
+  projectId: string,
+  siteUrl: string
+): Promise<{ ok: boolean; profile: ProjectProfile }> {
+  return requestJson('/api/profile/extract-site', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, siteUrl }),
+  });
+}
+
+export function publishTruthArtifactApi(projectId: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/profile/publish-artifact', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function addPromptsApi(
+  projectId: string,
+  items: Array<Partial<TrackingPrompt>>
+): Promise<{ ok: boolean; added: number; prompts: TrackingPrompt[] }> {
+  return requestJson('/api/prompts/add', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, items }),
+  });
+}
+
+export function updatePromptApi(
+  id: string,
+  patch: Partial<TrackingPrompt>
+): Promise<{ ok: boolean; prompts: TrackingPrompt[] }> {
+  return requestJson('/api/prompts/update', {
+    method: 'POST',
+    body: JSON.stringify({ id, patch }),
+  });
+}
+
+export function deletePromptApi(id: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/prompts/delete', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  });
+}
+
+export function fanoutPromptsApi(
+  projectId: string,
+  countries: string[],
+  preferBizModel: boolean
+): Promise<{ ok: boolean; mode: string; added?: number }> {
+  return requestJson('/api/prompts/fanout', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, countries, preferBizModel }),
+  });
+}
+
+export function runVisibilityCheckApi(
+  projectId: string,
+  promptIds?: string[]
+): Promise<{ ok: boolean; workspace: WorkspaceSnapshot }> {
+  return requestJson('/api/visibility/run', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, promptIds }),
+  });
+}
+
+export function runTechAuditApi(
+  projectId: string,
+  siteUrl?: string
+): Promise<{ ok: boolean; audit: TechAuditRecord }> {
+  return requestJson('/api/audit/run', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, siteUrl }),
+  });
+}
+
+export function writeLocalLlmsTxtApi(
+  siteKey: string,
+  llmsTxt: string
+): Promise<{ ok: boolean; filePath: string }> {
+  return requestJson('/api/audit/write-llms', {
+    method: 'POST',
+    body: JSON.stringify({ siteKey, llmsTxt, confirm: true }),
+  });
+}
+
+export function generateDraftApi(params: {
+  projectId: string;
+  promptId?: string;
+  targetQuery: string;
+  contentType: string;
+  cmsCollection: string;
+  preferBizModel: boolean;
+}): Promise<{ ok: boolean; mode: string; draft?: ContentDraft }> {
+  return requestJson('/api/drafts/generate', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function saveDraftApi(
+  draft: Partial<ContentDraft>
+): Promise<{ ok: boolean; draft: ContentDraft }> {
+  return requestJson('/api/drafts/save', {
+    method: 'POST',
+    body: JSON.stringify({ draft }),
+  });
+}
+
+export function deleteDraftApi(id: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/drafts/delete', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  });
+}
+
+export function publishDraftToCmsApi(params: {
+  draftId: string;
+  siteKey: string;
+  collection: string;
+  mode: 'draft' | 'publish';
+}): Promise<{ ok: boolean; draft: ContentDraft }> {
+  return requestJson('/api/drafts/publish-cms', {
+    method: 'POST',
+    body: JSON.stringify({ ...params, confirm: true }),
+  });
+}
+
+export function cancelJobApi(jobId: string, bizRunId: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/jobs/cancel', {
+    method: 'POST',
+    body: JSON.stringify({ jobId, bizRunId }),
+  });
+}

@@ -1,0 +1,219 @@
+/**
+ * 外贸 GEO 自动优化平台 — 前后端共享领域类型定义
+ */
+
+export type TabKey = 'dashboard' | 'truth' | 'visibility' | 'audit' | 'studio';
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  siteKey?: string;
+  siteUrl?: string;
+}
+
+export interface ProjectProfile {
+  projectId: string;
+  projectName: string;
+  brandName: string;
+  brandAliases: string[];
+  siteUrl: string;
+  siteKey: string;
+  industry: string;
+  targetCountries: string[];
+  coreProducts: string[];
+  certifications: string[];
+  verifiedFacts: string[];
+  competitors: string[];
+  scheduleHours: number;
+  lastScheduledAt: string;
+  updatedAt: string;
+}
+
+export interface TrackingPrompt {
+  id: string;
+  projectId: string;
+  promptText: string;
+  persona: string;
+  stage: string;
+  country: string;
+  tags: string[];
+  enabled: boolean;
+  latestScore: number;
+  latestMentioned: boolean;
+  lastCheckedAt: string;
+  createdAt: string;
+}
+
+export interface VisibilityRun {
+  id: string;
+  projectId: string;
+  triggerType: string;
+  status: string;
+  avgScore: number;
+  mentionRate: number;
+  engines: string[];
+  summary: {
+    promptCount?: number;
+    opportunityCount?: number;
+  };
+  createdAt: string;
+  completedAt: string;
+}
+
+export interface VisibilityResultItem {
+  id: string;
+  runId: string;
+  projectId: string;
+  promptId: string;
+  promptText: string;
+  engine: string;
+  country: string;
+  mentioned: boolean;
+  rankPosition: number;
+  mentionCount: number;
+  sentiment: string;
+  score: number;
+  citations: string[];
+  competitorHits: string[];
+  answerExcerpt: string;
+  createdAt: string;
+}
+
+export interface CitationOpportunity {
+  promptId: string;
+  promptText: string;
+  country: string;
+  persona: string;
+  stage: string;
+  currentScore: number;
+  competitorHits: string[];
+  sampleCitations: string[];
+  urgency: 'high' | 'medium';
+  recommendedContentType: string;
+}
+
+export interface CompetitorBattlecard {
+  name: string;
+  isOwn: boolean;
+  mentions: number;
+  sharePercent: number;
+}
+
+export interface CountryBreakdownItem {
+  country: string;
+  avgScore: number;
+  mentionRate: number;
+  samples: number;
+}
+
+export interface VisibilityInsights {
+  opportunities: CitationOpportunity[];
+  battlecards: CompetitorBattlecard[];
+  countryBreakdown: CountryBreakdownItem[];
+}
+
+export interface AuditDimension {
+  key: string;
+  label: string;
+  score: number;
+  maxScore: number;
+  status: 'pass' | 'warn' | 'fail';
+  finding: string;
+}
+
+export interface TechAuditRecord {
+  id: string;
+  projectId: string;
+  siteUrl: string;
+  totalScore: number;
+  dimensions: AuditDimension[];
+  llmsTxt: string;
+  jsonLd: string;
+  createdAt: string;
+}
+
+export interface FaqPair {
+  question: string;
+  answer: string;
+}
+
+export interface QualityGateCheck {
+  key: string;
+  label: string;
+  score: number;
+  maxScore: number;
+  passed: boolean;
+  detail: string;
+}
+
+export interface QualityGateReport {
+  score: number;
+  passed: boolean;
+  checks: QualityGateCheck[];
+  warnings: string[];
+}
+
+export interface ContentDraft {
+  id: string;
+  projectId: string;
+  promptId: string;
+  targetQuery: string;
+  contentType: string;
+  title: string;
+  slug: string;
+  cmsCollection: string;
+  blufSummary: string;
+  bodyMarkdown: string;
+  faq: FaqPair[];
+  jsonLd: string;
+  gateScore: number;
+  gateReport: QualityGateReport;
+  status: 'generating' | 'draft' | 'approved' | 'published';
+  bizRunId: string;
+  cmsEntityId: string;
+  recheckDueAt: string;
+  publishedAt: string;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface ModelJob {
+  id: string;
+  projectId: string;
+  jobKind: string;
+  bizRunId: string;
+  status: 'running' | 'completed' | 'failed' | 'cancelled';
+  message: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceSnapshot {
+  projectId: string;
+  profile: ProjectProfile;
+  prompts: TrackingPrompt[];
+  runs: VisibilityRun[];
+  latestResults: VisibilityResultItem[];
+  insights: VisibilityInsights;
+  latestAudit: TechAuditRecord | null;
+  drafts: ContentDraft[];
+  jobs: ModelJob[];
+}
+
+export interface ProbeEndpointInfo {
+  source: string;
+  engineLabel: string;
+  model: string;
+}
+
+export interface BootstrapResponse {
+  ok: boolean;
+  bridge: {
+    connected: boolean;
+    error: string;
+  };
+  projects: ProjectSummary[];
+  probeEndpoints: ProbeEndpointInfo[];
+  cmsCollections: string[];
+  workspace: WorkspaceSnapshot;
+}

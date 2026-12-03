@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["diagnosisSummary", "actions"],
+  "properties": {
+    "diagnosisSummary": { "type": "string" },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["priority", "title", "targetQuery", "recommendedType", "rationale"],
+        "properties": {
+          "priority": { "type": "string" },
+          "title": { "type": "string" },
+          "targetQuery": { "type": "string" },
+          "recommendedType": { "type": "string" },
+          "rationale": { "type": "string" }
+        }
+      }
+    }
+  }
+}
