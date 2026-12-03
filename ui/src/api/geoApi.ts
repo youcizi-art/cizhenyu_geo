@@ -182,6 +182,7 @@ export function publishDraftToCmsApi(params: {
   siteKey: string;
   collection: string;
   mode: 'draft' | 'publish';
+  syncKb?: boolean;
 }): Promise<{ ok: boolean; draft: ContentDraft }> {
   return requestJson('/api/drafts/publish-cms', {
     method: 'POST',
@@ -226,5 +227,41 @@ export function kbDocumentsSaveApi(
   return requestJson('/api/kb/documents/save', {
     method: 'POST',
     body: JSON.stringify({ projectId, siteId, document, confirm: true }),
+  });
+}
+
+export function kbSyncFromCmsApi(projectId: string, siteId?: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/kb/sync-from-cms', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, siteId, confirm: true }),
+  });
+}
+
+export function seoRefreshApi(
+  projectId: string,
+  gscProperty?: string
+): Promise<{ ok: boolean; seo: import('../types/geo').SeoSnapshot }> {
+  return requestJson('/api/seo/refresh', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, gscProperty }),
+  });
+}
+
+export function seoImportGscPromptsApi(
+  projectId: string
+): Promise<{ ok: boolean; added: number; message: string }> {
+  return requestJson('/api/seo/import-gsc-prompts', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function gapPlanApi(
+  projectId: string,
+  preferBizModel = false
+): Promise<{ ok: boolean; mode: string; plan?: import('../types/geo').GapPlan; opportunityCount?: number }> {
+  return requestJson('/api/gap/plan', {
+    method: 'POST',
+    body: JSON.stringify({ projectId, preferBizModel }),
   });
 }

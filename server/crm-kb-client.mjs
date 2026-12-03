@@ -99,6 +99,19 @@ export async function crmKbDocumentsSave(siteId, doc, confirm = true) {
   return assertNoMcpError(unwrapMcpPayload(res), '保存知识文档');
 }
 
+export async function crmKbSyncFromCms(siteId, confirm = true) {
+  const sid = String(siteId || '').trim();
+  if (!sid) throw new Error('请先配置 CRM 站点 ID（crmSiteId）');
+  if (confirm !== true) throw new Error('从 CMS 同步知识库必须 confirm: true');
+  const res = await callMcpTool(
+    'crmmcp',
+    'crm_kb_sync_from_cms',
+    { site_id: sid, confirm: true },
+    120000
+  );
+  return assertNoMcpError(unwrapMcpPayload(res), 'CMS→知识库同步');
+}
+
 export async function crmKbCategoriesList(siteId) {
   const sid = String(siteId || '').trim();
   if (!sid) throw new Error('请先配置 CRM 站点 ID（crmSiteId）');

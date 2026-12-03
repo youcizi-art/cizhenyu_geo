@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import type {
   CitationOpportunity,
+  GapPlan,
   VisibilityInsights,
   VisibilityResultItem,
   VisibilityRun,
@@ -14,6 +15,8 @@ interface TrackingPageProps {
   onRunVisibility: () => void;
   onWriteForOpportunity: (opp: CitationOpportunity) => void;
   onOpenExternalUrl: (url: string) => void;
+  onRunGapPlan: () => void;
+  gapPlan: GapPlan | null;
 }
 
 const SENTIMENT_LABELS: Record<string, string> = {
@@ -33,6 +36,8 @@ export function TrackingPage({
   onRunVisibility,
   onWriteForOpportunity,
   onOpenExternalUrl,
+  onRunGapPlan,
+  gapPlan,
 }: TrackingPageProps) {
   const [countryFilter, setCountryFilter] = useState('ALL');
   const [expandedId, setExpandedId] = useState('');
@@ -50,6 +55,14 @@ export function TrackingPage({
           </p>
         </div>
         <div className="gf-row">
+          <button
+            type="button"
+            className="gf-btn"
+            disabled={Boolean(busyAction)}
+            onClick={onRunGapPlan}
+          >
+            生成夺位计划
+          </button>
           {countries.length > 1 && (
             <select
               className="gf-select"
@@ -75,6 +88,56 @@ export function TrackingPage({
           </button>
         </div>
       </div>
+
+      {gapPlan && (
+        <div className="gf-card" style={{ marginBottom: 18 }}>
+          <strong style={{ fontSize: 15 }}>夺位计划（30/60 天）</strong>
+          <p style={{ fontSize: 13, color: '#4b5563', margin: '8px 0 12px' }}>{gapPlan.summary || '已生成计划'}</p>
+          <div className="gf-grid-2" style={{ gap: 12 }}>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>30 天</div>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, lineHeight: 1.5 }}>
+                {(gapPlan.days30 || []).slice(0, 6).map((item, i) => (
+                  <li key={i}>
+                    {item.query || item.action}
+                    {item.contentType ? (
+                      <button
+                        type="button"
+                        className="gf-btn sm"
+                        style={{ marginLeft: 6 }}
+                        onClick={() =>
+                          onWriteForOpportunity({
+                            promptId: '',
+                            promptText: String(item.query || ''),
+                            country: 'US',
+                            persona: 'search',
+                            stage: 'discovery',
+                            currentScore: 0,
+                            competitorHits: [],
+                            sampleCitations: [],
+                            urgency: 'high',
+                            recommendedContentType: item.contentType || 'comparison_guide',
+                          })
+                        }
+                      >
+                        写文
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>60 天</div>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, lineHeight: 1.5 }}>
+                {(gapPlan.days60 || []).slice(0, 6).map((item, i) => (
+                  <li key={i}>{item.query || item.action}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 待抢占的空白问题 */}
       <div className="gf-card" style={{ marginBottom: 18 }}>

@@ -21,6 +21,8 @@ export interface ProjectProfile {
   siteKey: string;
   /** CRM chatonline 站点 ID（知识库）；空则回退 siteKey */
   crmSiteId: string;
+  /** GSC 属性，如 sc-domain:example.com 或 https://example.com/ */
+  gscProperty: string;
   industry: string;
   targetCountries: string[];
   coreProducts: string[];
@@ -201,6 +203,38 @@ export interface ModelJob {
   updatedAt: string;
 }
 
+export interface SeoQueryRow {
+  query?: string;
+  page?: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+export interface SeoVolumeRow {
+  keyword: string;
+  searchVolume: number;
+  competition?: string | number | null;
+}
+
+export interface SeoSnapshot {
+  projectId: string;
+  gscProperty: string;
+  queries: SeoQueryRow[];
+  pages: SeoQueryRow[];
+  volumes: SeoVolumeRow[];
+  errors: string[];
+  fetchedAt: string;
+}
+
+export interface GapPlan {
+  summary?: string;
+  days30?: Array<{ priority?: number; query?: string; action?: string; contentType?: string }>;
+  days60?: Array<{ priority?: number; query?: string; action?: string }>;
+  competitors?: unknown[];
+}
+
 export interface WorkspaceSnapshot {
   projectId: string;
   profile: ProjectProfile;
@@ -211,6 +245,7 @@ export interface WorkspaceSnapshot {
   latestAudit: TechAuditRecord | null;
   drafts: ContentDraft[];
   jobs: ModelJob[];
+  seo?: SeoSnapshot;
 }
 
 export interface ProbeEndpointInfo {

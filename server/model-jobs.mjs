@@ -380,5 +380,73 @@ export async function generateGeoContentDraft(projectId, params = {}) {
     status: 'draft',
   });
 
-  return { mode: 'instant', draft: saved };
+  return { mode: 'instant', draft: saved, kbHitCount: kbEvidence.hitCount };
+}
+
+/**
+ * AI 引用差距归因与 30/60 天夺位计划（gap_strategy）
+ */
+export async function triggerGapStrategy(projectId, params = {}) {
+  const profile = getProjectProfile(projectId);
+  const { buildVisibilityInsights } = await import('./visibility-runner.mjs');
+  const insights = buildVisibilityInsights(projectId, params.runId || '');
+  const opportunities = insights.opportunities || [];
+  const taskParams = {
+    opportunities: opportunities.slice(0, 12),
+    battlecards: insights.battlecards || [],
+    horizonDays: params.horizonDays || 60,
+  };
+
+  if (params.preferBizModel) {
+    try {
+      const started = await startBizModelRun({
+        projectId,
+        modelId: MODEL_ID,
+        inputValues: {
+          brandFactsJson: JSON.stringify(profile),
+          taskParamsJson: JSON.stringify(taskParams),
+        },
+        enabledSteps: ['gap_strategy'],
+        selectedTools: ['dataforseo', 'firecrawl'],
+      });
+      const job = createModelJob(
+        projectId,
+        'gap_strategy',
+        started.runId,
+        '正在生成 AI 引用差距与夺位计划…',
+        taskParams
+      );
+      pollBizRunInBackground(job.id, projectId, started.runId, 'gap_plan.json', async (parsed) => ({
+        plan: parsed,
+      }));
+      return { mode: 'async_biz_model', job };
+    } catch {
+      // fall through
+    }
+  }
+
+  const plan = {
+    summary: `基于 ${opportunities.length} 个引用空白机会，优先补证据页与对比文。`,
+    days30: opportunities.slice(0, 5).map((o, i) => ({
+      priority: i + 1,
+      query: o.promptText,
+      action: `撰写并发布 CMS 文章（short_answer + 对比表），覆盖：${o.promptText}`,
+      contentType: o.recommendedContentType || 'comparison_guide',
+    })),
+    days60: opportunities.slice(5, 10).map((o, i) => ({
+      priority: i + 1,
+      query: o.promptText,
+      action: `补充 CRM 知识证据并改写已发页 GEO 简答：${o.promptText}`,
+    })),
+    competitors: insights.battlecards || [],
+  };
+
+  const aiPlan = await tryGenerateJsonViaGateway(
+    'You are a B2B GEO strategist. Output a 30/60 day citation gap plan as JSON.',
+    `Brand: ${JSON.stringify(profile)}\nOpportunities: ${JSON.stringify(taskParams)}\nOutput keys: summary, days30[{priority,query,action,contentType}], days60[{priority,query,action}], competitors`
+  );
+  const finalPlan =
+    aiPlan && (aiPlan.days30 || aiPlan.summary) ? { ...plan, ...aiPlan } : plan;
+
+  return { mode: 'instant', plan: finalPlan, opportunityCount: opportunities.length };
 }

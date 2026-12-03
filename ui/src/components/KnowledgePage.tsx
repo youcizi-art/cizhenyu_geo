@@ -9,6 +9,7 @@ interface KnowledgePageProps {
   onList: (search?: string) => Promise<{ documents: KbDocumentSummary[]; count: number }>;
   onSave: (doc: { title: string; content: string; domain: string; lang: string }) => Promise<void>;
   onSaveCrmSiteId: (crmSiteId: string) => void;
+  onSyncFromCms: () => void;
 }
 
 /**
@@ -22,6 +23,7 @@ export function KnowledgePage({
   onList,
   onSave,
   onSaveCrmSiteId,
+  onSyncFromCms,
 }: KnowledgePageProps) {
   const [crmSiteId, setCrmSiteId] = useState(profile.crmSiteId || profile.siteKey || '');
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,9 +65,19 @@ export function KnowledgePage({
             知识正文保存在 CRM（智能客服知识库）。本页经 Deploy 调用 crmmcp 读写；权限跟随当前 CRM 登录账号。
           </p>
         </div>
-        <button type="button" className="gf-btn" disabled={Boolean(busyAction)} onClick={() => void refreshList()}>
-          刷新文档列表
-        </button>
+        <div className="gf-row">
+          <button type="button" className="gf-btn" disabled={Boolean(busyAction)} onClick={() => void refreshList()}>
+            刷新文档列表
+          </button>
+          <button
+            type="button"
+            className="gf-btn"
+            disabled={!bridgeConnected || Boolean(busyAction)}
+            onClick={onSyncFromCms}
+          >
+            从 CMS 同步到知识库
+          </button>
+        </div>
       </div>
 
       <div className="gf-card" style={{ marginBottom: 16 }}>

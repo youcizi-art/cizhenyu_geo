@@ -173,10 +173,26 @@ export async function pushDraftToCms(draftId, options = {}) {
     recheckDueAt: mode === 'publish' ? recheckDate : draft.recheckDueAt,
   });
 
+  let kbSync = null;
+  if (mode === 'publish' && options.syncKb === true) {
+    try {
+      const { crmKbSyncFromCms, resolveCrmSiteId } = await import('./crm-kb-client.mjs');
+      const crmSiteId = resolveCrmSiteId(profile);
+      if (crmSiteId) {
+        kbSync = await crmKbSyncFromCms(crmSiteId, true);
+      } else {
+        kbSync = { skipped: true, reason: '未配置 crmSiteId' };
+      }
+    } catch (err) {
+      kbSync = { ok: false, error: String(err?.message || err) };
+    }
+  }
+
   return {
     ok: true,
     draft: updated,
     cms: cmsRes,
     shortAnswerWritten: Boolean(shortAnswer),
+    kbSync,
   };
 }

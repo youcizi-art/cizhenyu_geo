@@ -8,6 +8,8 @@ interface OverviewPageProps {
   onRunVisibility: () => void;
   onFanoutQuick: () => void;
   onWriteForOpportunity: (opp: CitationOpportunity) => void;
+  onRefreshSeo: () => void;
+  onImportGscPrompts: () => void;
 }
 
 const SUB_TABS: Array<{ key: TabKey; dot: string; label: string }> = [
@@ -31,8 +33,10 @@ export function OverviewPage({
   onRunVisibility,
   onFanoutQuick,
   onWriteForOpportunity,
+  onRefreshSeo,
+  onImportGscPrompts,
 }: OverviewPageProps) {
-  const { profile, prompts, runs, drafts, latestAudit, insights } = workspace;
+  const { profile, prompts, runs, drafts, latestAudit, insights, seo } = workspace;
   const latestRun = runs[0];
   const mentionRate = latestRun ? latestRun.mentionRate : 0;
   const publishedCount = drafts.filter((d) => d.status === 'published').length;
@@ -170,16 +174,68 @@ export function OverviewPage({
         </button>
       </div>
 
-      <div className="gf-card" style={{ marginBottom: 16, borderStyle: 'dashed' }}>
-        <div className="gf-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <div className="gf-card" style={{ marginBottom: 16 }}>
+        <div className="gf-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 14 }}>SEO 监测（占位 · 下一期）</div>
-            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#6b7280', maxWidth: 560 }}>
-              计划接入 GSC 点击/展示、词量与排名趋势，与上方 AI 可见性同页对照。本期请先用「客户问题 + AI 检测 + 内容任务」跑通双优发布。
+            <div style={{ fontWeight: 600, fontSize: 14 }}>SEO 监测（GSC + 词量）</div>
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#6b7280' }}>
+              属性：{seo?.gscProperty || profile.gscProperty || '未配置（将按官网推 sc-domain）'}
+              {seo?.fetchedAt ? ` · 更新于 ${seo.fetchedAt.slice(0, 19).replace('T', ' ')}` : ''}
             </p>
           </div>
-          <span className="gf-pill info">Phase 2</span>
+          <div className="gf-row">
+            <button type="button" className="gf-btn sm" disabled={Boolean(busyAction)} onClick={onRefreshSeo}>
+              刷新 SEO
+            </button>
+            <button type="button" className="gf-btn sm" disabled={Boolean(busyAction)} onClick={onImportGscPrompts}>
+              导入 GSC 词→问题库
+            </button>
+          </div>
         </div>
+        {seo?.errors?.length ? (
+          <p style={{ color: '#b45309', fontSize: 12, marginBottom: 10 }}>{seo.errors.join('；')}</p>
+        ) : null}
+        <div className="gf-topic-metrics" style={{ marginBottom: 12 }}>
+          <div>
+            <div className="gf-metric-label">GSC 查询词</div>
+            <div className="gf-metric-val">{seo?.queries?.length || 0}</div>
+          </div>
+          <div>
+            <div className="gf-metric-label">落地页</div>
+            <div className="gf-metric-val">{seo?.pages?.length || 0}</div>
+          </div>
+          <div>
+            <div className="gf-metric-label">词量样本</div>
+            <div className="gf-metric-val">{seo?.volumes?.length || 0}</div>
+          </div>
+        </div>
+        {(seo?.queries || []).length > 0 && (
+          <table className="gf-table" style={{ width: '100%', fontSize: 12 }}>
+            <thead>
+              <tr>
+                <th align="left">查询词</th>
+                <th align="right">点击</th>
+                <th align="right">展现</th>
+                <th align="right">排名</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(seo?.queries || []).slice(0, 8).map((q) => (
+                <tr key={q.query}>
+                  <td>{q.query}</td>
+                  <td align="right">{q.clicks}</td>
+                  <td align="right">{q.impressions}</td>
+                  <td align="right">{q.position ? q.position.toFixed(1) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {!seo?.fetchedAt && (
+          <p style={{ color: '#6b7280', fontSize: 13, margin: 0 }}>
+            点击「刷新 SEO」拉取 GSC Top 查询/页面，并对监测问题 + GSC 词做 DataForSEO 词量对照。需 Deploy 已配置 GSC 与 dataforseo。
+          </p>
+        )}
       </div>
 
       <div className="gf-topic-grid">

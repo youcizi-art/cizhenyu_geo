@@ -11,10 +11,12 @@ import {
   extractProfileFromSiteApi,
   fanoutPromptsApi,
   fetchBootstrap,
+  gapPlanApi,
   generateDraftApi,
   kbDocumentsListApi,
   kbDocumentsSaveApi,
   kbSearchApi,
+  kbSyncFromCmsApi,
   openExternalUrl,
   publishDraftToCmsApi,
   publishTruthArtifactApi,
@@ -22,6 +24,8 @@ import {
   runVisibilityCheckApi,
   saveDraftApi,
   saveProfileApi,
+  seoImportGscPromptsApi,
+  seoRefreshApi,
   syncProfileFromArtifactsApi,
   updatePromptApi,
   writeLocalLlmsTxtApi,
@@ -29,6 +33,7 @@ import {
 import type {
   BootstrapResponse,
   ContentDraft,
+  GapPlan,
   KbDocumentSummary,
   ProjectProfile,
   TrackingPrompt,
@@ -50,6 +55,7 @@ export function useGeoWorkspace() {
   const [loading, setLoading] = useState<boolean>(true);
   const [busyAction, setBusyAction] = useState<string>('');
   const [notice, setNotice] = useState<ToastNotice | null>(null);
+  const [lastGapPlan, setLastGapPlan] = useState<GapPlan | null>(null);
 
   const showNotice = useCallback((type: ToastNotice['type'], text: string) => {
     setNotice({ type, text });
@@ -260,12 +266,20 @@ export function useGeoWorkspace() {
   );
 
   const publishDraftCms = useCallback(
-    (params: { draftId: string; siteKey: string; collection: string; mode: 'draft' | 'publish' }) =>
+    (params: {
+      draftId: string;
+      siteKey: string;
+      collection: string;
+      mode: 'draft' | 'publish';
+      syncKb?: boolean;
+    }) =>
       runAction(
         'publishCms',
         () => publishDraftToCmsApi(params),
         params.mode === 'publish'
-          ? '已正式发布到官网，并将在 7 天后自动复查 AI 推荐效果'
+          ? params.syncKb
+            ? '已发布到官网，并已请求 CMS→CRM 知识库同步'
+            : '已正式发布到官网，并将在 7 天后自动复查 AI 推荐效果'
           : '已推送到官网后台草稿箱'
       ),
     [runAction]
@@ -321,12 +335,54 @@ export function useGeoWorkspace() {
     [runAction, selectedProjectId]
   );
 
+  const kbSyncFromCms = useCallback(
+    () =>
+      runAction(
+        'kbSyncCms',
+        () => kbSyncFromCmsApi(selectedProjectId),
+        '已请求从 CMS 同步内容到 CRM 知识库'
+      ),
+    [runAction, selectedProjectId]
+  );
+
+  const refreshSeo = useCallback(
+    (gscProperty?: string) =>
+      runAction('seoRefresh', () => seoRefreshApi(selectedProjectId, gscProperty), 'SEO 监测已刷新'),
+    [runAction, selectedProjectId]
+  );
+
+  const importGscPrompts = useCallback(
+    () =>
+      runAction('seoImport', async () => {
+        const res = await seoImportGscPromptsApi(selectedProjectId);
+        showNotice('success', res.message || `已导入 ${res.added} 条`);
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice]
+  );
+
+  const runGapPlan = useCallback(
+    (preferBizModel = false) =>
+      runAction('gapPlan', async () => {
+        const res = await gapPlanApi(selectedProjectId, preferBizModel);
+        if (res.mode === 'async_biz_model') {
+          showNotice('info', '差距计划正在后台生成…');
+        } else {
+          if (res.plan) setLastGapPlan(res.plan);
+          showNotice('success', `已生成夺位计划（机会 ${res.opportunityCount ?? 0}）`);
+        }
+        return res as { plan?: GapPlan; mode: string; opportunityCount?: number };
+      }),
+    [runAction, selectedProjectId, showNotice]
+  );
+
   return {
     data,
     selectedProjectId,
     loading,
     busyAction,
     notice,
+    lastGapPlan,
     reload,
     switchProject,
     saveProfile,
@@ -349,5 +405,9 @@ export function useGeoWorkspace() {
     kbSearch,
     kbListDocuments,
     kbSaveDocument,
+    kbSyncFromCms,
+    refreshSeo,
+    importGscPrompts,
+    runGapPlan,
   };
 }

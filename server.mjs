@@ -16,8 +16,15 @@ import {
   crmKbDocumentsList,
   crmKbDocumentsSave,
   crmKbSearch,
+  crmKbSyncFromCms,
   resolveCrmSiteId,
 } from './server/crm-kb-client.mjs';
+import { generateGeoContentDraft, triggerGapStrategy, triggerPromptFanout } from './server/model-jobs.mjs';
+import {
+  getSeoSnapshot,
+  importGscQueriesAsPrompts,
+  refreshSeoSnapshot,
+} from './server/seo-monitor.mjs';
 import {
   addTrackingPrompts,
   deleteContentDraft,
@@ -34,7 +41,6 @@ import {
   updateTrackingPrompt,
   upsertContentDraft,
 } from './server/db.mjs';
-import { generateGeoContentDraft, triggerPromptFanout } from './server/model-jobs.mjs';
 import {
   ROOT,
   codeStamp,
@@ -162,6 +168,7 @@ function buildWorkspaceSnapshot(projectId) {
     latestAudit: getLatestTechAudit(projectId),
     drafts: listContentDrafts(projectId),
     jobs: listModelJobs(projectId, 10),
+    seo: getSeoSnapshot(projectId),
   };
 }
 
@@ -276,6 +283,19 @@ const POST_ROUTES = {
     const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
     return crmKbCategoriesList(siteId);
   },
+  '/api/kb/sync-from-cms': async (body) => {
+    if (body.confirm !== true) throw new Error('从 CMS 同步知识库必须 confirm: true');
+    const projectId = requireProjectId(body);
+    const profile = getProjectProfile(projectId);
+    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
+    return crmKbSyncFromCms(siteId, true);
+  },
+  '/api/seo/refresh': async (body) => ({
+    seo: await refreshSeoSnapshot(requireProjectId(body), body),
+  }),
+  '/api/seo/import-gsc-prompts': async (body) =>
+    importGscQueriesAsPrompts(requireProjectId(body), body),
+  '/api/gap/plan': async (body) => triggerGapStrategy(requireProjectId(body), body),
   '/api/jobs/cancel': async (body) => {
     if (body.bizRunId) await cancelBizModelRun(String(body.bizRunId));
     if (body.jobId) updateModelJob(String(body.jobId), { status: 'cancelled', message: '已手动取消' });

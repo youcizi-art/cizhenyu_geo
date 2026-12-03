@@ -95,7 +95,7 @@
     "url": "http://127.0.0.1:20210/",
     "requireService": true,
     "requiredModels": ["geo-automation-engine"],
-    "requiredTools": ["dataforseo", "firecrawl", "cmsmcp", "crmmcp"]
+    "requiredTools": ["dataforseo", "firecrawl", "cmsmcp", "crmmcp", "gsc"]
   },
   "env": [
     { "name": "CIZHENYU_AUTH_DIR", "from": "credentialsDir" },

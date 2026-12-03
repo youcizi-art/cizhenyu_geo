@@ -9,16 +9,18 @@
 3. **知识库**：在「知识库」页检索/写入文档（经 crmmcp 直达 CRM）。权限跟随当前 CRM 登录账号，工作台不做额外拦权。
 4. **客户问题与 AI 可见性**：裂变买家提问 → 检测品牌是否被 AI 引用。
 5. **内容任务**：针对缺口生成双优文案（成文前注入 KB 证据）→ 质量门禁 → 经 cmsmcp 写入 CMS（含 `_geo.short_answer`）→ revalidate 前台；7 天后复测。
-6. **SEO 监测**：总览中为占位，下一期接入 GSC/词量完整 UI。
+6. **SEO 监测**：总览刷新 GSC Top 查询/页面 + DataForSEO 词量；可将 GSC 词导入问题库；追踪页可生成 30/60 天夺位计划。
+7. **发布可选**：正式发布时可勾选「CMS→CRM 知识库同步」。
 
 ## 二、依赖说明
 
 | 依赖 | 作用 |
 |------|------|
 | Deploy bridge | 项目、业务模型、MCP 中转 |
-| crmmcp | 知识库 search / documents_save 等 |
+| crmmcp | 知识库 search / documents_save / sync_from_cms |
 | cmsmcp | 草稿/发布/revalidate |
-| dataforseo / firecrawl | 搜索引用与网页抓取（可选增强） |
+| gsc | Search Console 查询词与页面 |
+| dataforseo / firecrawl | 词量、SERP 引用与网页抓取 |
 | geo-automation-engine | 随包业务模型 Skill |
 
 ## 三、常用命令

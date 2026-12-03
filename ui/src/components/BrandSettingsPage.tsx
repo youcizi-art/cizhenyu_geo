@@ -34,6 +34,7 @@ export function BrandSettingsPage({
   const [aliasesRaw, setAliasesRaw] = useState(profile.brandAliases.join(', '));
   const [siteUrl, setSiteUrl] = useState(profile.siteUrl);
   const [crmSiteId, setCrmSiteId] = useState(profile.crmSiteId || '');
+  const [gscProperty, setGscProperty] = useState(profile.gscProperty || '');
   const [industry, setIndustry] = useState(profile.industry);
   const [countriesRaw, setCountriesRaw] = useState(profile.targetCountries.join(', '));
   const [productsRaw, setProductsRaw] = useState(profile.coreProducts.join('\n'));
@@ -47,6 +48,7 @@ export function BrandSettingsPage({
     setAliasesRaw(profile.brandAliases.join(', '));
     setSiteUrl(profile.siteUrl);
     setCrmSiteId(profile.crmSiteId || '');
+    setGscProperty(profile.gscProperty || '');
     setIndustry(profile.industry);
     setCountriesRaw(profile.targetCountries.join(', '));
     setProductsRaw(profile.coreProducts.join('\n'));
@@ -62,6 +64,7 @@ export function BrandSettingsPage({
       brandAliases: splitClean(aliasesRaw),
       siteUrl: siteUrl.trim(),
       crmSiteId: crmSiteId.trim(),
+      gscProperty: gscProperty.trim(),
       industry: industry.trim(),
       targetCountries: splitClean(countriesRaw).map((c) => c.toUpperCase()),
       coreProducts: productsRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
@@ -150,6 +153,17 @@ export function BrandSettingsPage({
               placeholder="与 CRM 后台站点一致；空则尝试回退 siteKey"
             />
             <div className="gf-help">知识检索/写入走 crmmcp，权限跟随 Deploy 中已登录的 CRM 账号。</div>
+          </div>
+
+          <div className="gf-field">
+            <label>GSC 属性（SEO 监测）</label>
+            <input
+              className="gf-input"
+              value={gscProperty}
+              onChange={(e) => setGscProperty(e.target.value)}
+              placeholder="sc-domain:example.com 或 https://example.com/"
+            />
+            <div className="gf-help">空则按官网域名推 sc-domain:…；需 Deploy 已配置 GSC。</div>
           </div>
 
           <div className="gf-field">

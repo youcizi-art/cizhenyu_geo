@@ -111,6 +111,8 @@ export function App() {
                   onRunVisibility={() => void ws.runVisibility()}
                   onFanoutQuick={() => void ws.fanoutPrompts(workspace.profile.targetCountries, false)}
                   onWriteForOpportunity={handleWriteForOpportunity}
+                  onRefreshSeo={() => void ws.refreshSeo()}
+                  onImportGscPrompts={() => void ws.importGscPrompts()}
                 />
               )}
 
@@ -136,6 +138,8 @@ export function App() {
                   onRunVisibility={() => void ws.runVisibility()}
                   onWriteForOpportunity={handleWriteForOpportunity}
                   onOpenExternalUrl={(url) => void ws.openUrl(url)}
+                  onRunGapPlan={() => void ws.runGapPlan(false)}
+                  gapPlan={ws.lastGapPlan}
                 />
               )}
 
@@ -164,6 +168,7 @@ export function App() {
                     await ws.kbSaveDocument(doc);
                   }}
                   onSaveCrmSiteId={(crmSiteId) => void ws.saveProfile({ crmSiteId })}
+                  onSyncFromCms={() => void ws.kbSyncFromCms()}
                 />
               )}
 

@@ -21,6 +21,7 @@ interface ContentPageProps {
     siteKey: string;
     collection: string;
     mode: 'draft' | 'publish';
+    syncKb?: boolean;
   }) => void;
 }
 
@@ -51,6 +52,7 @@ export function ContentPage({
   const [contentType, setContentType] = useState(presetQuery?.contentType || 'comparison_guide');
   const [cmsCollection, setCmsCollection] = useState(cmsCollections[0] || 'article');
   const [deepMode, setDeepMode] = useState(false);
+  const [syncKbAfterPublish, setSyncKbAfterPublish] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string>(drafts[0]?.id || '');
   const activeDraft = drafts.find((d) => d.id === selectedId) || drafts[0] || null;
@@ -261,7 +263,17 @@ export function ContentPage({
                   <strong>{confirmMode === 'publish' ? '「正式上线」' : '「草稿箱」'}</strong>
                   方式推送到官网（栏目：{cmsCollection}）。
                 </div>
-                <div className="gf-row">
+                {confirmMode === 'publish' && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={syncKbAfterPublish}
+                      onChange={(e) => setSyncKbAfterPublish(e.target.checked)}
+                    />
+                    发布后将 CMS 内容同步到 CRM 知识库
+                  </label>
+                )}
+                <div className="gf-row" style={{ marginTop: 8 }}>
                   <button
                     type="button"
                     className="gf-btn sm primary"
@@ -272,6 +284,7 @@ export function ContentPage({
                         siteKey: profile.siteKey,
                         collection: cmsCollection,
                         mode: confirmMode,
+                        syncKb: confirmMode === 'publish' ? syncKbAfterPublish : false,
                       });
                       setConfirmMode(null);
                     }}
