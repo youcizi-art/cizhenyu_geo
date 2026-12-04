@@ -1,8 +1,8 @@
 /**
  * GEO 工作台核心业务状态与操作自定义 Hook
- * 封装 Deploy 真实项目切换、自动轮询后台 AI 任务、全局轻提示与全部业务操作。
+ * 鉴权/项目硬上下文由 Deploy 壳窗顶栏负责；本 Hook 只做 bootstrap、轮询与业务操作。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addPromptsApi,
   cancelJobApi,
@@ -65,6 +65,8 @@ export function useGeoWorkspace() {
     }, 4500);
   }, []);
 
+  const hasRunningJobsRef = useRef(false);
+
   const reload = useCallback(
     async (targetProjectId?: string, silent = false) => {
       if (!silent) setLoading(true);
@@ -91,6 +93,7 @@ export function useGeoWorkspace() {
     () => Boolean(data?.workspace?.jobs.some((j) => j.status === 'running')),
     [data]
   );
+  hasRunningJobsRef.current = hasRunningJobs;
 
   useEffect(() => {
     if (!hasRunningJobs || !selectedProjectId) return undefined;
@@ -102,14 +105,21 @@ export function useGeoWorkspace() {
 
   const switchProject = useCallback(
     async (nextProjectId: string) => {
-      setSelectedProjectId(nextProjectId);
+      if (!nextProjectId || nextProjectId === selectedProjectId) return;
+      if (hasRunningJobsRef.current) {
+        const ok = window.confirm(
+          '当前项目有进行中的任务，切换后仍会在后台继续（挂在原项目历史）。确定切换？',
+        );
+        if (!ok) return;
+      }
+      setLastGapPlan(null);
+      setBusyAction('');
       const url = new URL(window.location.href);
-      if (nextProjectId) url.searchParams.set('projectId', nextProjectId);
-      else url.searchParams.delete('projectId');
+      url.searchParams.set('projectId', nextProjectId);
       window.history.replaceState({}, '', url.toString());
       await reload(nextProjectId);
     },
-    [reload]
+    [reload, selectedProjectId]
   );
 
   const runAction = useCallback(
@@ -403,6 +413,7 @@ export function useGeoWorkspace() {
     busyAction,
     notice,
     lastGapPlan,
+    notify: showNotice,
     reload,
     switchProject,
     saveProfile,

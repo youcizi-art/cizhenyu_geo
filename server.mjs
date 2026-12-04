@@ -14,6 +14,9 @@ import {
   fetchDeployProjects,
   getBridgeContextSafe,
   listBridgeToolsSafe,
+  openCfAuthViaBridge,
+  openCmsViaBridge,
+  openCrmViaBridge,
 } from './server/bridge-client.mjs';
 import {
   ensureKeywordPool,
@@ -189,7 +192,7 @@ async function handleBootstrap(res, urlObj) {
     listBridgeToolsSafe(),
     getBridgeContextSafe(requestedId),
   ]);
-  const projects = deploy.projects.map(mapDeployProject);
+  const projects = (Array.isArray(deploy.projects) ? deploy.projects : []).map(mapDeployProject);
 
   // 优先使用 Deploy 传入的项目；否则默认选中第一个非 default 的真实项目
   const current =
@@ -261,6 +264,11 @@ const POST_ROUTES = {
     openExternalHttpUrl(body.url);
     return {};
   },
+  '/api/context/open-cms': async (body) => openCmsViaBridge({ origin: body.origin }),
+  '/api/context/open-crm': async (body) =>
+    openCrmViaBridge({ origin: body.origin, loginUrl: body.loginUrl }),
+  '/api/context/open-cf-auth': async (body) =>
+    openCfAuthViaBridge(String(body.reason || '')),
   '/api/profile/save': async (body) => ({
     profile: saveProjectProfile(requireProjectId(body), body.profile || {}),
   }),
@@ -367,6 +375,30 @@ async function handleApi(req, res, urlObj) {
   const method = req.method || 'GET';
   if (method === 'GET' && urlObj.pathname === '/api/bootstrap') {
     return handleBootstrap(res, urlObj);
+  }
+  if (method === 'GET' && urlObj.pathname === '/api/projects') {
+    try {
+      const deploy = await fetchDeployProjects();
+      const projects = (Array.isArray(deploy.projects) ? deploy.projects : []).map(mapDeployProject);
+      return sendJson(res, 200, {
+        ok: true,
+        connected: deploy.connected,
+        error: deploy.error || '',
+        projects,
+      });
+    } catch (err) {
+      return sendJson(res, 200, {
+        ok: true,
+        connected: false,
+        projects: [],
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  if (method === 'GET' && urlObj.pathname === '/api/context') {
+    const projectId = String(urlObj.searchParams.get('projectId') || '').trim();
+    const context = await getBridgeContextSafe(projectId);
+    return sendJson(res, 200, { ok: true, context });
   }
   const handler = method === 'POST' ? POST_ROUTES[urlObj.pathname] : undefined;
   if (!handler) {

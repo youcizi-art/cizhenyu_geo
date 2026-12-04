@@ -274,3 +274,23 @@ export async function ensureArtifact(payload) {
 export async function resolveTagModels(tag) {
   return requestBridge('POST', '/v1/orchestration/resolve-tag', { tag });
 }
+
+/** 工作台 Embeds：打开 CMS 登录/管理 WebView */
+export async function openCmsViaBridge(payload = {}) {
+  return requestBridge('POST', '/v1/context/open-cms', payload, 15000);
+}
+
+/** 工作台 Embeds：打开 CRM 登录/管理（或缺 loginUrl 时通知主窗） */
+export async function openCrmViaBridge(payload = {}) {
+  return requestBridge('POST', '/v1/context/open-crm', payload, 15000);
+}
+
+/** 工作台 Embeds：打开 Deploy 主窗 CF 授权弹窗 */
+export async function openCfAuthViaBridge(reason = '') {
+  return requestBridge(
+    'POST',
+    '/v1/context/open-cf-auth',
+    { reason: reason || '工作台请求 Cloudflare 授权' },
+    10000,
+  );
+}

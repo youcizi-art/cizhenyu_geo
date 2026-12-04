@@ -51,7 +51,8 @@ export function SidebarNav({
   onSelectTab,
   onSwitchProject,
 }: SidebarNavProps) {
-  const currentProject = projects.find((p) => p.id === selectedProjectId);
+  const list = Array.isArray(projects) ? projects : [];
+  const currentProject = list.find((p) => p.id === selectedProjectId);
   const avatarChar = (currentProject?.name || 'G').slice(0, 1).toUpperCase();
 
   return (
@@ -83,20 +84,18 @@ export function SidebarNav({
       </nav>
 
       <div className="gf-sidebar-footer">
-        <div style={{ fontSize: 11, color: '#9ca3af', padding: '0 4px 6px' }}>
-          当前磁帧鱼项目
-        </div>
+        <div style={{ fontSize: 11, color: '#9ca3af', padding: '0 4px 6px' }}>当前磁帧鱼项目</div>
         <div className="gf-project-box">
           <div className="gf-avatar">{avatarChar}</div>
           <div style={{ minWidth: 0, flex: 1 }}>
-            {projects.length > 0 ? (
+            {list.length > 0 ? (
               <select
                 className="gf-project-select"
                 value={selectedProjectId}
                 onChange={(e) => onSwitchProject(e.target.value)}
                 aria-label="切换磁帧鱼项目"
               >
-                {projects.map((p) => (
+                {list.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>

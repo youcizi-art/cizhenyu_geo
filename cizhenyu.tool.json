@@ -94,6 +94,12 @@
   "workbench": {
     "url": "http://127.0.0.1:20210/",
     "requireService": true,
+    "shell": {
+      "cms": true,
+      "crm": true,
+      "cf": true,
+      "project": true
+    },
     "requiredModels": ["m3-keyword-pool-construction", "geo-automation-engine"],
     "requiredTools": ["dataforseo", "firecrawl", "cmsmcp", "crmmcp", "gsc"],
     "artifactTags": ["keyword-pool"],

@@ -11,7 +11,8 @@ import { useGeoWorkspace } from './hooks/useGeoWorkspace';
 import type { CitationOpportunity, TabKey } from './types/geo';
 
 /**
- * SEO·GEO 站上增长工作台主框架
+ * SEO·GEO 站上增长工作台主框架。
+ * 鉴权 / 项目切换由 Deploy 工作台壳窗顶栏负责，本页只展示桥状态摘要。
  */
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -40,7 +41,8 @@ export function App() {
     return <div className="gf-empty" style={{ paddingTop: 140 }}>无法连接本地工作台服务，请确认工具已启动。</div>;
   }
 
-  const { workspace, projects, bridge, probeEndpoints, cmsCollections, context, keywordPool } = ws.data;
+  const { workspace, projects, bridge, probeEndpoints, cmsCollections, context, keywordPool } =
+    ws.data;
   const runningJobs = workspace?.jobs.filter((j) => j.status === 'running') || [];
   const cmsOk = Boolean(context?.cms?.loggedIn);
   const crmOk = Boolean(context?.crm?.loggedIn);
@@ -98,13 +100,16 @@ export function App() {
 
         <main className="gf-content">
           {!workspace ? (
-            <div className="gf-card" style={{ maxWidth: 560, margin: '48px auto', textAlign: 'center', padding: 36 }}>
+            <div
+              className="gf-card"
+              style={{ maxWidth: 560, margin: '48px auto', textAlign: 'center', padding: 36 }}
+            >
               <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>
                 {bridge.connected ? '当前还没有运营项目' : '请先打开磁帧鱼客户端'}
               </h2>
               <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 20 }}>
                 {bridge.connected
-                  ? '请先在磁帧鱼客户端的「站点与项目」中创建一个项目，然后点击下方刷新即可开始使用。'
+                  ? '请先在磁帧鱼客户端顶部工具条选择运营项目，或到「站点与项目」中创建。'
                   : bridge.error ||
                     'SEO·GEO 工作台通过 Deploy 能力桥读取真实项目与 CMS/CRM/CF 状态，请确保磁帧鱼客户端正在运行。'}
               </p>

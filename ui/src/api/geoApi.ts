@@ -295,3 +295,40 @@ export function ensureKeywordPoolApi(
     }),
   });
 }
+
+/** Embeds Host：项目列表 */
+export function listProjectsApi(): Promise<{ ok: boolean; projects: import('../types/geo').ProjectSummary[] }> {
+  return requestJson('/api/projects');
+}
+
+/** Embeds Host：鉴权上下文 */
+export function getContextApi(
+  projectId?: string
+): Promise<{ ok: boolean; context: import('../types/geo').DeployBridgeContext }> {
+  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+  return requestJson(`/api/context${query}`);
+}
+
+export function openCmsApi(origin?: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/context/open-cms', {
+    method: 'POST',
+    body: JSON.stringify({ origin: origin || undefined }),
+  });
+}
+
+export function openCrmApi(opts?: { origin?: string; loginUrl?: string }): Promise<{ ok: boolean }> {
+  return requestJson('/api/context/open-crm', {
+    method: 'POST',
+    body: JSON.stringify({
+      origin: opts?.origin || undefined,
+      loginUrl: opts?.loginUrl || undefined,
+    }),
+  });
+}
+
+export function openCfAuthApi(reason?: string): Promise<{ ok: boolean }> {
+  return requestJson('/api/context/open-cf-auth', {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason || '工作台请求 Cloudflare 授权' }),
+  });
+}
