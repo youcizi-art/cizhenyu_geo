@@ -254,6 +254,23 @@ export interface ProbeEndpointInfo {
   model: string;
 }
 
+export interface DeployBridgeContext {
+  cms: { loggedIn: boolean; origin?: string | null; sites?: unknown[] };
+  crm: { loggedIn: boolean; origin?: string | null };
+  cf: { authorized: boolean; accountId?: string | null; zones?: unknown[] };
+  sitesDir?: string;
+  workRoot?: string;
+  systemRoot?: string;
+}
+
+export interface KeywordPoolSummary {
+  found: boolean;
+  preview?: string;
+  lineCount?: number;
+  artifactId?: string;
+  seeds?: string[];
+}
+
 export interface BootstrapResponse {
   ok: boolean;
   bridge: {
@@ -261,6 +278,14 @@ export interface BootstrapResponse {
     error: string;
     toolIds?: string[];
   };
+  /** Deploy /v1/context 摘要：CMS/CRM/CF 真实登录与授权态 */
+  context?: DeployBridgeContext & {
+    capabilities?: Record<string, boolean> | null;
+    bizModels?: Array<{ id: string; name: string }>;
+    project?: { id: string; displayName?: string | null; siteKey?: string } | null;
+  };
+  /** 当前项目关键词池工件摘要（来自 Deploy 工件池 tag=keyword-pool） */
+  keywordPool?: KeywordPoolSummary;
   projects: ProjectSummary[];
   probeEndpoints: ProbeEndpointInfo[];
   cmsCollections: string[];

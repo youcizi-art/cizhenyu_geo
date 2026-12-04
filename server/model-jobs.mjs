@@ -248,14 +248,35 @@ export async function triggerPromptFanout(projectId, options = {}) {
     ? options.countries
     : profile.targetCountries || ['US'];
 
+  // 若项目已有关键词池工件，注入种子词，避免裂变偏离词库
+  let keywordSeeds = Array.isArray(options.keywordSeeds) ? options.keywordSeeds : [];
+  if (!keywordSeeds.length) {
+    try {
+      const { extractKeywordSeedsFromPoolText, getKeywordPoolArtifact } = await import(
+        './project-artifacts.mjs'
+      );
+      const kp = await getKeywordPoolArtifact(projectId);
+      if (kp.found) keywordSeeds = extractKeywordSeedsFromPoolText(kp.content || '');
+    } catch {
+      // 桥离线时跳过
+    }
+  }
+  const profileForFanout = keywordSeeds.length
+    ? { ...profile, keywordSeeds: keywordSeeds.slice(0, 40) }
+    : profile;
+
   if (options.preferBizModel) {
     try {
       const started = await startBizModelRun({
         projectId,
         modelId: MODEL_ID,
         inputValues: {
-          brandFactsJson: JSON.stringify(profile),
-          taskParamsJson: JSON.stringify({ countries, count: options.count || 12 }),
+          brandFactsJson: JSON.stringify(profileForFanout),
+          taskParamsJson: JSON.stringify({
+            countries,
+            count: options.count || 12,
+            keywordSeeds: keywordSeeds.slice(0, 40),
+          }),
         },
         enabledSteps: ['prompt_fanout'],
         selectedTools: ['dataforseo'],
@@ -279,11 +300,11 @@ export async function triggerPromptFanout(projectId, options = {}) {
 
   const aiGenerated = await tryGenerateJsonViaGateway(
     'Generate non-branded B2B buyer search prompts across procurement, engineer, and distributor personas.',
-    `Brand facts: ${JSON.stringify(profile)}. Target countries: ${countries.join(', ')}. Output JSON: {"prompts":[{"promptText":"...","persona":"procurement|engineer|distributor","stage":"discovery|comparison|shortlist","country":"US","tags":["..."]}]}`
+    `Brand facts: ${JSON.stringify(profileForFanout)}. Keyword seeds: ${JSON.stringify(keywordSeeds.slice(0, 20))}. Target countries: ${countries.join(', ')}. Output JSON: {"prompts":[{"promptText":"...","persona":"procurement|engineer|distributor","stage":"discovery|comparison|shortlist","country":"US","tags":["..."]}]}`
   );
   const list = Array.isArray(aiGenerated?.prompts) && aiGenerated.prompts.length
     ? aiGenerated.prompts
-    : buildDeterministicFanoutPrompts(profile, countries);
+    : buildDeterministicFanoutPrompts(profileForFanout, countries);
   const res = addTrackingPrompts(projectId, list);
   return { mode: 'instant', added: res.added, prompts: res.prompts };
 }

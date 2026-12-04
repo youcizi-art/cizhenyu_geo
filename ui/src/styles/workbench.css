@@ -417,6 +417,26 @@ body {
 .gf-pill.warn { background: var(--amber-soft); color: var(--amber); }
 .gf-pill.danger { background: var(--red-soft); color: var(--red); }
 .gf-pill.info { background: var(--blue-soft); color: var(--blue); }
+.gf-pill.neutral { background: #f3f4f6; color: #6b7280; }
+
+.gf-nav-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  background: #f3f4f6;
+  flex-shrink: 0;
+}
+
+.gf-nav-item.active .gf-nav-mark {
+  color: var(--blue);
+  background: var(--blue-soft);
+}
 
 .gf-field { margin-bottom: 14px; }
 .gf-field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: var(--text-main); }

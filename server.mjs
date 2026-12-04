@@ -9,7 +9,17 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/aeo-auditor.mjs';
-import { cancelBizModelRun, fetchDeployProjects, listBridgeToolsSafe } from './server/bridge-client.mjs';
+import {
+  cancelBizModelRun,
+  fetchDeployProjects,
+  getBridgeContextSafe,
+  listBridgeToolsSafe,
+} from './server/bridge-client.mjs';
+import {
+  ensureKeywordPool,
+  extractKeywordSeedsFromPoolText,
+  getKeywordPoolArtifact,
+} from './server/project-artifacts.mjs';
 import { listCmsCollectionsSafe, pushDraftToCms } from './server/cms-publisher.mjs';
 import {
   crmKbCategoriesList,
@@ -173,9 +183,13 @@ function buildWorkspaceSnapshot(projectId) {
 }
 
 async function handleBootstrap(res, urlObj) {
-  const [deploy, bridgeTools] = await Promise.all([fetchDeployProjects(), listBridgeToolsSafe()]);
-  const projects = deploy.projects.map(mapDeployProject);
   const requestedId = String(urlObj.searchParams.get('projectId') || '').trim();
+  const [deploy, bridgeTools, context] = await Promise.all([
+    fetchDeployProjects(),
+    listBridgeToolsSafe(),
+    getBridgeContextSafe(requestedId),
+  ]);
+  const projects = deploy.projects.map(mapDeployProject);
 
   // 优先使用 Deploy 传入的项目；否则默认选中第一个非 default 的真实项目
   const current =
@@ -191,13 +205,43 @@ async function handleBootstrap(res, urlObj) {
     ? await listCmsCollectionsSafe(workspace.profile.siteKey)
     : ['article', 'b2b_article', 'product', 'faq'];
 
+  let keywordPool = { found: false, preview: '', lineCount: 0, artifactId: '' };
+  if (projectId && (deploy.connected || context.ok)) {
+    try {
+      const kp = await getKeywordPoolArtifact(projectId);
+      keywordPool = {
+        found: Boolean(kp.found),
+        preview: kp.preview || '',
+        lineCount: kp.lineCount || 0,
+        artifactId: kp.artifact?.artifactId || '',
+      };
+    } catch {
+      // 桥抖动时不阻断 bootstrap
+    }
+  }
+
+  // 项目列表与 context 任一成功即视为桥已接通（避免单接口抖动误报离线）
+  const connected = deploy.connected || context.ok;
+
   return sendJson(res, 200, {
     ok: true,
     bridge: {
-      connected: deploy.connected,
-      error: deploy.error,
+      connected,
+      error: connected ? '' : deploy.error || context.message || '',
       toolIds: bridgeTools.map((t) => String(t?.id || '')).filter(Boolean),
     },
+    context: {
+      cms: context.cms,
+      crm: context.crm,
+      cf: context.cf,
+      sitesDir: context.sitesDir,
+      workRoot: context.workRoot,
+      systemRoot: context.systemRoot,
+      capabilities: context.capabilities,
+      bizModels: context.bizModels,
+      project: context.project,
+    },
+    keywordPool,
     projects,
     probeEndpoints: resolveLlmProbeEndpoints().map((e) => ({
       source: e.source,
@@ -296,6 +340,22 @@ const POST_ROUTES = {
   '/api/seo/import-gsc-prompts': async (body) =>
     importGscQueriesAsPrompts(requireProjectId(body), body),
   '/api/gap/plan': async (body) => triggerGapStrategy(requireProjectId(body), body),
+  '/api/artifacts/keyword-pool': async (body) => {
+    const projectId = requireProjectId(body);
+    const kp = await getKeywordPoolArtifact(projectId);
+    return {
+      found: kp.found,
+      preview: kp.preview || '',
+      lineCount: kp.lineCount || 0,
+      artifactId: kp.artifact?.artifactId || '',
+      seeds: extractKeywordSeedsFromPoolText(kp.content || ''),
+    };
+  },
+  '/api/artifacts/ensure-keyword-pool': async (body) =>
+    ensureKeywordPool(requireProjectId(body), {
+      forceRefresh: Boolean(body.forceRefresh),
+      async: body.async !== false,
+    }),
   '/api/jobs/cancel': async (body) => {
     if (body.bizRunId) await cancelBizModelRun(String(body.bizRunId));
     if (body.jobId) updateModelJob(String(body.jobId), { status: 'cancelled', message: '已手动取消' });

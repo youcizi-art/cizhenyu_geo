@@ -8,6 +8,7 @@ import {
   cancelJobApi,
   deleteDraftApi,
   deletePromptApi,
+  ensureKeywordPoolApi,
   extractProfileFromSiteApi,
   fanoutPromptsApi,
   fetchBootstrap,
@@ -376,6 +377,25 @@ export function useGeoWorkspace() {
     [runAction, selectedProjectId, showNotice]
   );
 
+  const ensureKeywordPool = useCallback(
+    (forceRefresh = false) =>
+      runAction('keywordPool', async () => {
+        const res = await ensureKeywordPoolApi(selectedProjectId, {
+          forceRefresh,
+          async: true,
+        });
+        if (res.mode === 'artifact') {
+          showNotice('success', `已读取项目关键词池（${res.lineCount ?? 0} 行）`);
+        } else if (res.mode === 'async_biz_model') {
+          showNotice('info', '已代跑「关键词池建设」业务模型，完成后自动刷新');
+        } else {
+          showNotice('success', '关键词池已就绪');
+        }
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice]
+  );
+
   return {
     data,
     selectedProjectId,
@@ -409,5 +429,6 @@ export function useGeoWorkspace() {
     refreshSeo,
     importGscPrompts,
     runGapPlan,
+    ensureKeywordPool,
   };
 }

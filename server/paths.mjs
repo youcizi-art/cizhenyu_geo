@@ -60,14 +60,38 @@ export function resolveNode() {
   return process.execPath || 'node';
 }
 
+/**
+ * 从 Deploy 写入的 work_root.json 读取系统根（workstage / 非安装副本开发时常需要）。
+ */
+function systemRootFromWorkRootState() {
+  const localAppData = process.env.LOCALAPPDATA || '';
+  if (!localAppData) return '';
+  const stateFile = join(localAppData, 'cizhenyu_deploy', 'ops', 'work_root.json');
+  if (!existsSync(stateFile)) return '';
+  try {
+    const parsed = JSON.parse(readFileSync(stateFile, 'utf8'));
+    const sys = String(parsed?.systemRoot || '').trim();
+    if (sys && existsSync(join(sys, 'credentials'))) return resolve(sys);
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
 export function resolveSystemRoot() {
   const fromEnv = String(process.env.CIZHENYU_SYSTEM_ROOT || '').trim();
   if (fromEnv) return resolve(fromEnv);
   const authDir = String(process.env.CIZHENYU_AUTH_DIR || '').trim();
   if (authDir) return resolve(authDir, '..');
+  const fromState = systemRootFromWorkRootState();
+  if (fromState) return fromState;
   const up2 = resolve(ROOT, '..', '..');
   if (existsSync(join(up2, 'scripts')) && existsSync(join(up2, 'credentials'))) {
     return up2;
+  }
+  // 常见本机系统根兜底
+  for (const candidate of ['D:/.cizhenyu', 'C:/.cizhenyu']) {
+    if (existsSync(join(candidate, 'credentials'))) return resolve(candidate);
   }
   return up2;
 }

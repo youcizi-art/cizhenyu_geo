@@ -40,8 +40,11 @@ export function App() {
     return <div className="gf-empty" style={{ paddingTop: 140 }}>无法连接本地工作台服务，请确认工具已启动。</div>;
   }
 
-  const { workspace, projects, bridge, probeEndpoints, cmsCollections } = ws.data;
+  const { workspace, projects, bridge, probeEndpoints, cmsCollections, context, keywordPool } = ws.data;
   const runningJobs = workspace?.jobs.filter((j) => j.status === 'running') || [];
+  const cmsOk = Boolean(context?.cms?.loggedIn);
+  const crmOk = Boolean(context?.crm?.loggedIn);
+  const cfOk = Boolean(context?.cf?.authorized);
 
   return (
     <div className="gf-layout">
@@ -60,7 +63,16 @@ export function App() {
         <header className="gf-topbar">
           <div className="gf-row">
             <span className={`gf-pill ${bridge.connected ? 'ok' : 'danger'}`}>
-              {bridge.connected ? '● 已连接磁帧鱼客户端' : '○ 未连接磁帧鱼客户端'}
+              {bridge.connected ? '已连接磁帧鱼客户端' : '未连接磁帧鱼客户端'}
+            </span>
+            <span className={`gf-pill ${cmsOk ? 'ok' : 'neutral'}`}>
+              {cmsOk ? 'CMS 已登录' : 'CMS 未登录'}
+            </span>
+            <span className={`gf-pill ${crmOk ? 'ok' : 'neutral'}`}>
+              {crmOk ? 'CRM 已登录' : 'CRM 未登录'}
+            </span>
+            <span className={`gf-pill ${cfOk ? 'ok' : 'neutral'}`}>
+              {cfOk ? 'CF 已授权' : 'CF 未授权'}
             </span>
             <span className="gf-pill info">
               AI 检测通道：{probeEndpoints.length > 0 ? '已就绪' : '搜索模式'}
@@ -70,7 +82,7 @@ export function App() {
           <div className="gf-row">
             {runningJobs.map((job) => (
               <span key={job.id} className="gf-pill warn">
-                ⏳ {job.message}
+                进行中：{job.message}
                 <button
                   type="button"
                   className="gf-btn sm"
@@ -87,14 +99,14 @@ export function App() {
         <main className="gf-content">
           {!workspace ? (
             <div className="gf-card" style={{ maxWidth: 560, margin: '48px auto', textAlign: 'center', padding: 36 }}>
-              <div style={{ fontSize: 32, marginBottom: 10 }}>🔌</div>
               <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>
                 {bridge.connected ? '当前还没有运营项目' : '请先打开磁帧鱼客户端'}
               </h2>
               <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 20 }}>
                 {bridge.connected
                   ? '请先在磁帧鱼客户端的「站点与项目」中创建一个项目，然后点击下方刷新即可开始使用。'
-                  : bridge.error || 'GEO 工作台会自动读取磁帧鱼客户端中的真实项目与网站配置，请确保客户端正在运行。'}
+                  : bridge.error ||
+                    'SEO·GEO 工作台通过 Deploy 能力桥读取真实项目与 CMS/CRM/CF 状态，请确保磁帧鱼客户端正在运行。'}
               </p>
               <button type="button" className="gf-btn primary" onClick={() => void ws.reload()}>
                 重新连接并读取项目
@@ -105,6 +117,7 @@ export function App() {
               {activeTab === 'overview' && (
                 <OverviewPage
                   workspace={workspace}
+                  keywordPool={keywordPool}
                   busyAction={ws.busyAction}
                   onNavigate={setActiveTab}
                   onRefresh={() => void ws.reload(ws.selectedProjectId)}
@@ -113,6 +126,7 @@ export function App() {
                   onWriteForOpportunity={handleWriteForOpportunity}
                   onRefreshSeo={() => void ws.refreshSeo()}
                   onImportGscPrompts={() => void ws.importGscPrompts()}
+                  onEnsureKeywordPool={(force) => void ws.ensureKeywordPool(Boolean(force))}
                 />
               )}
 

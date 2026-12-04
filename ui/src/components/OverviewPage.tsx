@@ -1,7 +1,8 @@
-import type { CitationOpportunity, TabKey, WorkspaceSnapshot } from '../types/geo';
+import type { CitationOpportunity, KeywordPoolSummary, TabKey, WorkspaceSnapshot } from '../types/geo';
 
 interface OverviewPageProps {
   workspace: WorkspaceSnapshot;
+  keywordPool?: KeywordPoolSummary | null;
   busyAction: string;
   onNavigate: (tab: TabKey) => void;
   onRefresh: () => void;
@@ -10,6 +11,7 @@ interface OverviewPageProps {
   onWriteForOpportunity: (opp: CitationOpportunity) => void;
   onRefreshSeo: () => void;
   onImportGscPrompts: () => void;
+  onEnsureKeywordPool: (forceRefresh?: boolean) => void;
 }
 
 const SUB_TABS: Array<{ key: TabKey; dot: string; label: string }> = [
@@ -27,6 +29,7 @@ const SUB_TABS: Array<{ key: TabKey; dot: string; label: string }> = [
  */
 export function OverviewPage({
   workspace,
+  keywordPool,
   busyAction,
   onNavigate,
   onRefresh,
@@ -35,6 +38,7 @@ export function OverviewPage({
   onWriteForOpportunity,
   onRefreshSeo,
   onImportGscPrompts,
+  onEnsureKeywordPool,
 }: OverviewPageProps) {
   const { profile, prompts, runs, drafts, latestAudit, insights, seo } = workspace;
   const latestRun = runs[0];
@@ -45,6 +49,7 @@ export function OverviewPage({
   const auditScore = latestAudit ? latestAudit.totalScore : 0;
   const passedChecks = latestAudit ? latestAudit.dimensions.filter((d) => d.status === 'pass').length : 0;
   const failedChecks = latestAudit ? latestAudit.dimensions.filter((d) => d.status !== 'pass').length : 0;
+  const hasKeywordPool = Boolean(keywordPool?.found);
 
   // 根据当前项目实际进度，自动算出唯一最关键的下一步引导（零学习成本）
   let guideTitle = '一切运转良好，可以定期复查 AI 推荐排名';
@@ -57,13 +62,19 @@ export function OverviewPage({
     guideDesc = '填好公司名、官网和主营产品后，AI 才能帮您想出客户常问问题并撰写不胡编乱造的文章。';
     guideBtnLabel = '去填资料 →';
     guideAction = () => onNavigate('brand');
+  } else if (!hasKeywordPool) {
+    guideTitle = '第二步：先为当前项目准备关键词库';
+    guideDesc =
+      '将代跑底层「关键词池建设」业务模型（或读取已有工件）。有词库后，提问裂变与内容计划更不容易跑偏。';
+    guideBtnLabel = busyAction === 'keywordPool' ? '正在获取…' : '获取关键词库 →';
+    guideAction = () => onEnsureKeywordPool(false);
   } else if (prompts.length === 0) {
-    guideTitle = '第二步：还没有添加海外客户常问的问题';
-    guideDesc = '让 AI 按采购、工程师、批发商三个视角，一键帮您生成一批海外客户在 ChatGPT 里会搜的问题。';
+    guideTitle = '第三步：还没有添加海外客户常问的问题';
+    guideDesc = '可基于项目关键词库，按采购、工程师、批发商视角一键生成常问问题。';
     guideBtnLabel = busyAction === 'fanout' ? '正在生成…' : '一键生成问题 →';
     guideAction = onFanoutQuick;
   } else if (!latestRun) {
-    guideTitle = '第三步：查一查 AI 现在有没有推荐您';
+    guideTitle = '第四步：查一查 AI 现在有没有推荐您';
     guideDesc = `已准备好 ${prompts.length} 个客户问题，点击右侧按钮立即检测 AI 回答里是否出现您的品牌。`;
     guideBtnLabel = busyAction === 'visibilityRun' ? '正在检测…' : '立即检测 →';
     guideAction = onRunVisibility;
@@ -130,7 +141,7 @@ export function OverviewPage({
         <div className="gf-kpi-card" onClick={() => onNavigate('questions')}>
           <div className="gf-kpi-top">
             <span>监测客户问题</span>
-            <span style={{ color: '#2563eb' }}>💬</span>
+            <span style={{ color: '#2563eb', fontWeight: 600 }}>问</span>
           </div>
           <div className="gf-kpi-num">{prompts.length}</div>
           <div className="gf-kpi-foot">覆盖 {profile.targetCountries.length || 1} 个国家</div>
@@ -172,6 +183,56 @@ export function OverviewPage({
         >
           {guideBtnLabel}
         </button>
+      </div>
+
+      <div className="gf-card" style={{ marginBottom: 16 }}>
+        <div className="gf-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>项目关键词库（业务模型工件）</div>
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#6b7280' }}>
+              {hasKeywordPool
+                ? `已从项目工件池读取 keyword-pool（约 ${keywordPool?.lineCount || 0} 行）`
+                : '尚未就绪：可在本工作台代跑 m3「关键词池建设」，产出写入当前运营项目'}
+            </p>
+          </div>
+          <div className="gf-row">
+            <button
+              type="button"
+              className="gf-btn sm primary"
+              disabled={Boolean(busyAction)}
+              onClick={() => onEnsureKeywordPool(false)}
+            >
+              {busyAction === 'keywordPool' ? '处理中…' : hasKeywordPool ? '刷新状态' : '获取关键词库'}
+            </button>
+            {hasKeywordPool ? (
+              <button
+                type="button"
+                className="gf-btn sm"
+                disabled={Boolean(busyAction)}
+                onClick={() => onEnsureKeywordPool(true)}
+              >
+                重新建设
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {hasKeywordPool && keywordPool?.preview ? (
+          <pre
+            style={{
+              margin: 0,
+              padding: 12,
+              borderRadius: 8,
+              background: '#f8fafc',
+              fontSize: 12,
+              color: '#475569',
+              maxHeight: 140,
+              overflow: 'auto',
+              whiteSpace: 'pre-wrap',
+            }}
+          >
+            {keywordPool.preview}
+          </pre>
+        ) : null}
       </div>
 
       <div className="gf-card" style={{ marginBottom: 16 }}>

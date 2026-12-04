@@ -265,3 +265,33 @@ export function gapPlanApi(
     body: JSON.stringify({ projectId, preferBizModel }),
   });
 }
+
+export function fetchKeywordPoolApi(
+  projectId: string
+): Promise<{ ok: boolean } & import('../types/geo').KeywordPoolSummary> {
+  return requestJson('/api/artifacts/keyword-pool', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function ensureKeywordPoolApi(
+  projectId: string,
+  options?: { forceRefresh?: boolean; async?: boolean }
+): Promise<{
+  ok: boolean;
+  mode: string;
+  found?: boolean;
+  job?: { id: string; bizRunId?: string };
+  preview?: string;
+  lineCount?: number;
+}> {
+  return requestJson('/api/artifacts/ensure-keyword-pool', {
+    method: 'POST',
+    body: JSON.stringify({
+      projectId,
+      forceRefresh: Boolean(options?.forceRefresh),
+      async: options?.async !== false,
+    }),
+  });
+}

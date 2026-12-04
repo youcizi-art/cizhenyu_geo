@@ -11,31 +11,31 @@ interface SidebarNavProps {
 
 const NAV_GROUPS: Array<{
   title: string;
-  items: Array<{ key: TabKey; icon: string; label: string }>;
+  items: Array<{ key: TabKey; mark: string; label: string }>;
 }> = [
   {
     title: '数据',
-    items: [{ key: 'overview', icon: '📊', label: '数据中心' }],
+    items: [{ key: 'overview', mark: '总', label: '数据中心' }],
   },
   {
     title: '获客与监测',
     items: [
-      { key: 'questions', icon: '💬', label: '客户问题库' },
-      { key: 'tracking', icon: '🎯', label: 'AI 推荐追踪' },
+      { key: 'questions', mark: '问', label: '客户问题库' },
+      { key: 'tracking', mark: '追', label: 'AI 推荐追踪' },
     ],
   },
   {
     title: '内容与知识',
     items: [
-      { key: 'content', icon: '📝', label: '内容任务' },
-      { key: 'knowledge', icon: '📚', label: '知识库' },
+      { key: 'content', mark: '文', label: '内容任务' },
+      { key: 'knowledge', mark: '知', label: '知识库' },
     ],
   },
   {
     title: '网站与资料',
     items: [
-      { key: 'sitecheck', icon: '🛡️', label: '网站体检' },
-      { key: 'brand', icon: '🏢', label: '连接与资料' },
+      { key: 'sitecheck', mark: '检', label: '网站体检' },
+      { key: 'brand', mark: '连', label: '连接与资料' },
     ],
   },
 ];
@@ -72,7 +72,9 @@ export function SidebarNav({
                 className={`gf-nav-item ${activeTab === item.key ? 'active' : ''}`}
                 onClick={() => onSelectTab(item.key)}
               >
-                <span style={{ fontSize: 15, width: 18, textAlign: 'center' }}>{item.icon}</span>
+                <span className="gf-nav-mark" aria-hidden>
+                  {item.mark}
+                </span>
                 <span>{item.label}</span>
               </button>
             ))}

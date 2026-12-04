@@ -135,6 +135,50 @@ export async function fetchDeployProjects() {
   }
 }
 
+/**
+ * 读取 Deploy 环境摘要（CMS/CRM/CF 登录与授权态，不含凭据明文）。
+ * 失败时返回 bridgeOffline，供工作台顶栏展示真实底座状态。
+ */
+export async function getBridgeContextSafe(projectId = '') {
+  try {
+    const q = projectId ? `?projectId=${encodeURIComponent(String(projectId).trim())}` : '';
+    const data = await requestBridge('GET', `/v1/context${q}`, undefined, 8000);
+    return {
+      ok: true,
+      bridgeOffline: false,
+      message: '',
+      workRoot: data?.workRoot || '',
+      systemRoot: data?.systemRoot || '',
+      sitesDir: data?.sitesDir || '',
+      objectDir: data?.objectDir || '',
+      cms: data?.cms || { loggedIn: false, origin: null, sites: [] },
+      crm: data?.crm || { loggedIn: false, origin: null },
+      cf: data?.cf || { authorized: false, accountId: null, zones: [] },
+      capabilities: data?.capabilities || null,
+      bizModels: Array.isArray(data?.bizModels) ? data.bizModels : [],
+      project: data?.project || null,
+      projectId: data?.projectId || projectId || null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      bridgeOffline: true,
+      message: String(err?.message || err),
+      workRoot: '',
+      systemRoot: '',
+      sitesDir: '',
+      objectDir: '',
+      cms: { loggedIn: false, origin: null, sites: [] },
+      crm: { loggedIn: false, origin: null },
+      cf: { authorized: false, accountId: null, zones: [] },
+      capabilities: null,
+      bizModels: [],
+      project: null,
+      projectId: projectId || null,
+    };
+  }
+}
+
 export async function listBridgeToolsSafe() {
   try {
     const data = await requestBridge('GET', '/v1/tools', undefined, 5000);
@@ -142,6 +186,19 @@ export async function listBridgeToolsSafe() {
   } catch {
     return [];
   }
+}
+
+export async function listBizModelsSafe() {
+  try {
+    const data = await requestBridge('GET', '/v1/biz-models', undefined, 8000);
+    return Array.isArray(data?.models) ? data.models : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getBizModelDetail(modelId) {
+  return requestBridge('POST', '/v1/biz-models/detail', { modelId });
 }
 
 export async function listProjectArtifacts(projectId, options = {}) {
@@ -165,7 +222,13 @@ export async function upsertProjectArtifact(payload) {
  * 调用已安装在磁帧鱼工具箱中的任意 MCP 工具（如 dataforseo / firecrawl / cmsmcp）
  */
 export async function callMcpTool(toolId, mcpTool, args = {}, timeoutMs = 45000) {
-  return requestBridge('POST', '/v1/tools/call', { toolId, mcpTool, arguments: args }, timeoutMs);
+  // 同时传 toolName 与 mcpTool，兼容 Deploy 桥字段约定
+  return requestBridge(
+    'POST',
+    '/v1/tools/call',
+    { toolId, toolName: mcpTool, mcpTool, arguments: args },
+    timeoutMs,
+  );
 }
 
 export async function startBizModelRun(payload) {
@@ -186,4 +249,28 @@ export async function readBizModelRunOutput(projectId, modelId, runId, fileName)
 
 export async function approveBizModelRun(projectId, modelId, runId) {
   return requestBridge('POST', '/v1/biz-models/runs/approve', { projectId, modelId, runId });
+}
+
+/** 通用编排：读取项目某语义标签的最新工件 */
+export async function getLatestArtifact(projectId, tag) {
+  return requestBridge('POST', '/v1/orchestration/artifact', { projectId, tag });
+}
+
+/**
+ * 通用编排：有工件则返回；否则启动业务模型。
+ * @param {object} payload
+ * @param {string} payload.projectId
+ * @param {string} payload.tag
+ * @param {string} [payload.modelId]
+ * @param {Record<string,string>} [payload.inputValues]
+ * @param {string[]} [payload.selectedTools]
+ * @param {boolean} [payload.forceRefresh]
+ */
+export async function ensureArtifact(payload) {
+  return requestBridge('POST', '/v1/orchestration/ensure-artifact', payload, 30000);
+}
+
+/** 通用编排：tag → 候选业务模型（不启动） */
+export async function resolveTagModels(tag) {
+  return requestBridge('POST', '/v1/orchestration/resolve-tag', { tag });
 }

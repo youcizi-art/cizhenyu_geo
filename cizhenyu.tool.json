@@ -94,8 +94,17 @@
   "workbench": {
     "url": "http://127.0.0.1:20210/",
     "requireService": true,
-    "requiredModels": ["geo-automation-engine"],
-    "requiredTools": ["dataforseo", "firecrawl", "cmsmcp", "crmmcp", "gsc"]
+    "requiredModels": ["m3-keyword-pool-construction", "geo-automation-engine"],
+    "requiredTools": ["dataforseo", "firecrawl", "cmsmcp", "crmmcp", "gsc"],
+    "artifactTags": ["keyword-pool"],
+    "modelBindings": [
+      {
+        "modelId": "m3-keyword-pool-construction",
+        "produceTags": ["keyword-pool"],
+        "label": "关键词库",
+        "inputFrom": "profile"
+      }
+    ]
   },
   "env": [
     { "name": "CIZHENYU_AUTH_DIR", "from": "credentialsDir" },
@@ -129,8 +138,8 @@
   "actions": [],
   "i18n": {
     "en": {
-      "name": "GEO Automation Platform",
-      "description": "B2B export GEO workbench: factual truth base, buyer persona prompt fan-out, AI search visibility tracking, llms.txt & Schema audit, AI quality gate, and one-click Payload CMS publishing."
+      "name": "SEO·GEO Site Growth Workbench",
+      "description": "Unified on-site SEO/GEO workbench: CRM knowledge search & write via crmmcp, buyer prompts & AI visibility, tech audit, dual-quality drafting, and CMS publish via cmsmcp. Deploy provides the capability bridge."
     }
   }
 }

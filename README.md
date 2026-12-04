@@ -9,7 +9,8 @@
 - **CMS 展示发布**：经 `cmsmcp` 写入文章等集合，对齐 `_geo.short_answer`（BLUF）与正文；发布后 revalidate 前台。
 - **随包业务模型 (`geo-automation-engine`)**：提问裂变、差距归因、夺位内容、站点结构化 Skill。
 - **双模 AI 可见性 + 技术体检 / 质量门禁**：LLM/DataForSEO 探测、llms.txt/Schema 审计、防幻觉门禁与 7 天复测。
-- **SEO 监测**：总览占位，下一期接入 GSC/词量完整 UI（与 GEO 同台，不另造 SEO 平台）。
+- **SEO 监测**：总览可刷新 GSC/词量；与 GEO 同台，不另造 SEO 平台。
+- **按项目编排业务模型**：打开工作台必须带运营项目；优先读项目工件（如 `keyword-pool`），缺失时代跑底层模型 `m3-keyword-pool-construction`（日常在本工作台操作，业务模型页为底层/高级入口）。
 
 ## 常用开发命令
 
