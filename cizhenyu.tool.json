@@ -6,7 +6,7 @@
   "tags": ["GEO", "SEO", "AI搜索", "外贸获客"],
   "tier": "recommended",
   "defaultLocale": "zh-CN",
-  "description": "站上 SEO/GEO 一体化运营工作台：CRM 知识库检索与写入、买家提问与可见性探测、技术体检、双优文案生成与质量门禁，经 cmsmcp 发布到 CMS 前台内容（_geo.short_answer 等）。Deploy 提供底座与桥接。",
+  "description": "企业在 AI 搜索生态中的品牌可见度建设与获客运营台：诊断、Prompt 研究、实体知识、技术审计、内容工厂、外部权威与 AI 答案监测。Deploy 提供底座与桥接；知识真源在 CRM，展示在 CMS。",
   "source": {
     "github": "https://github.com/youcizi-art/cizhenyu_geo",
     "defaultRef": "master"
@@ -100,15 +100,66 @@
       "cf": true,
       "project": true
     },
-    "requiredModels": ["m3-keyword-pool-construction", "geo-automation-engine"],
+    "requiredModels": [
+      "m3-keyword-pool-construction",
+      "geo-research",
+      "geo-audit",
+      "geo-knowledge",
+      "geo-content",
+      "geo-authority",
+      "geo-monitor"
+    ],
     "requiredTools": ["dataforseo", "firecrawl", "cmsmcp", "crmmcp", "gsc"],
-    "artifactTags": ["keyword-pool"],
+    "artifactTags": [
+      "keyword-pool",
+      "geo-prompt-db",
+      "geo-diagnosis",
+      "geo-opportunity-list",
+      "geo-monitor-panel",
+      "brand-entity"
+    ],
     "modelBindings": [
       {
         "modelId": "m3-keyword-pool-construction",
         "produceTags": ["keyword-pool"],
         "label": "关键词库",
         "inputFrom": "profile"
+      },
+      {
+        "modelId": "geo-research",
+        "produceTags": ["geo-prompt-db", "geo-intent-map", "geo-topic-plan"],
+        "label": "Prompt 与选题",
+        "inputFrom": "profile"
+      },
+      {
+        "modelId": "geo-audit",
+        "produceTags": ["geo-diagnosis", "geo-opportunity-list", "tech-audit-geo"],
+        "label": "诊断与机会",
+        "inputFrom": "artifacts"
+      },
+      {
+        "modelId": "geo-knowledge",
+        "produceTags": ["brand-entity", "brand-kg", "schema-plan", "fact-consistency"],
+        "label": "品牌实体",
+        "inputFrom": "profile"
+      },
+      {
+        "modelId": "geo-content",
+        "produceTags": ["geo-article", "geo-content"],
+        "label": "内容工厂",
+        "inputFrom": "artifacts"
+      },
+      {
+        "modelId": "geo-authority",
+        "produceTags": ["authority-plan", "third-party-mentions"],
+        "label": "外部权威",
+        "inputFrom": "profile"
+      },
+      {
+        "modelId": "geo-monitor",
+        "produceTags": ["geo-monitor-panel", "geo-monthly-report"],
+        "label": "AI 监测报告",
+        "inputFrom": "artifacts"
       }
     ]
   },
@@ -145,7 +196,7 @@
   "i18n": {
     "en": {
       "name": "SEO·GEO Site Growth Workbench",
-      "description": "Unified on-site SEO/GEO workbench: CRM knowledge search & write via crmmcp, buyer prompts & AI visibility, tech audit, dual-quality drafting, and CMS publish via cmsmcp. Deploy provides the capability bridge."
+      "description": "AI-search brand visibility ops: diagnosis, prompt research, entity knowledge, tech audit, content factory, authority, and answer monitoring. Deploy bridge; CRM KB truth; CMS display."
     }
   }
 }

@@ -1,0 +1,1 @@
+{"type":"object","required":["mentions"],"properties":{"mentions":{"type":"array"},"errorsFound":{"type":"array"}}}

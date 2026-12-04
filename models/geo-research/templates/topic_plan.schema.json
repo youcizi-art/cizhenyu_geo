@@ -1,0 +1,1 @@
+{"type":"object","required":["topics"],"properties":{"summary":{"type":"string"},"topics":{"type":"array","items":{"type":"object","required":["title","intent"],"properties":{"title":{"type":"string"},"intent":{"type":"string"},"contentType":{"type":"string"},"targetPrompt":{"type":"string"},"priority":{"type":"number"}}}}}}

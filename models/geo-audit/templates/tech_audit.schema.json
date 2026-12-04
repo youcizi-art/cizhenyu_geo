@@ -1,0 +1,1 @@
+{"type":"object","required":["dimensions"],"properties":{"totalScore":{"type":"number"},"dimensions":{"type":"array"},"recommendations":{"type":"array","items":{"type":"string"}},"llmsTxtDraft":{"type":"string"}}}

@@ -33,10 +33,22 @@ function countWords(text) {
 
 /**
  * 对单篇 GEO 夺位内容草稿执行门禁打分，返回 { score, passed, checks, warnings }
+ * options.kbHitCount / kbEvidencePreview：成文时注入的 CRM 知识证据元数据
  */
-export function evaluateContentQualityGate(draft, profile = {}) {
+export function evaluateContentQualityGate(draft, profile = {}, options = {}) {
   const checks = [];
   const warnings = [];
+  const kbHitCount = Number(
+    options.kbHitCount ?? draft?.kbHitCount ?? draft?.gateReport?.kbHitCount ?? 0,
+  );
+  const kbEvidencePreview = String(
+    options.kbEvidencePreview ??
+      draft?.kbEvidencePreview ??
+      draft?.gateReport?.kbEvidencePreview ??
+      '',
+  ).trim();
+  const kbError = String(options.kbError ?? draft?.gateReport?.kbError ?? '').trim();
+  const factCount = Array.isArray(profile?.verifiedFacts) ? profile.verifiedFacts.filter(Boolean).length : 0;
 
   // 1. BLUF 结论前置核查 (25 分)
   const blufWords = countWords(draft?.blufSummary);
@@ -152,11 +164,40 @@ export function evaluateContentQualityGate(draft, profile = {}) {
         : `违规夸大词 ${hitHype.length} 处；待人工复核认证词 ${unverifiedCerts.length} 处。`,
   });
 
+  // 6. 知识证据注入核查（不计分，但参与发布闸门）
+  const hasKbEvidence = kbHitCount > 0 && kbEvidencePreview.length > 0;
+  const hasProfileFacts = factCount > 0;
+  const evidenceOk = hasKbEvidence || hasProfileFacts;
+  if (!hasKbEvidence) {
+    warnings.push(
+      kbError
+        ? `CRM 知识检索失败：${kbError}；请先修复知识库连接或补充可核验事实。`
+        : hasProfileFacts
+          ? '未命中 CRM 知识切片，已回退企业事实卡；建议补齐知识库后再发布。'
+          : '缺少 CRM 知识证据与企业事实卡，发布闸门将拦截。',
+    );
+  }
+  checks.push({
+    key: 'kb_evidence',
+    label: '知识库证据注入（成文真源）',
+    score: 0,
+    maxScore: 0,
+    passed: evidenceOk,
+    detail: hasKbEvidence
+      ? `已注入 ${kbHitCount} 条 CRM 知识证据。`
+      : hasProfileFacts
+        ? `CRM 未命中；使用 ${factCount} 条企业事实卡作为证据底线。`
+        : '无 CRM 证据且无企业事实卡，禁止发布。',
+  });
+
   const score = checks.reduce((sum, item) => sum + item.score, 0);
   return {
     score,
-    passed: score >= 70 && hitHype.length === 0,
+    passed: score >= 70 && hitHype.length === 0 && evidenceOk,
     checks,
     warnings,
+    kbHitCount,
+    kbEvidencePreview: kbEvidencePreview.slice(0, 400),
+    kbError,
   };
 }

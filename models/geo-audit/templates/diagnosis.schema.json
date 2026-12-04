@@ -1,0 +1,1 @@
+{"type":"object","required":["summary"],"properties":{"summary":{"type":"string"},"brandVisibility":{"type":"object"},"competitorSummary":{"type":"object"},"opportunities":{"type":"array"},"nextActions":{"type":"array","items":{"type":"string"}}}}

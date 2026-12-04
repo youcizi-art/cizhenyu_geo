@@ -1,0 +1,1 @@
+{"type":"object","required":["summary"],"properties":{"summary":{"type":"string"},"wins":{"type":"array"},"gaps":{"type":"array"},"nextTasks":{"type":"array"}}}

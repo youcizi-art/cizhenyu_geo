@@ -76,35 +76,46 @@ test('工程规范：所有源代码文件均不超过 600 行，且前端禁用
   }
 });
 
-test('协议契约：cizhenyu.tool.json 与随包业务模型 geo-automation-engine 完整性校验', () => {
+test('协议契约：cizhenyu.tool.json 与六个 GEO Agent 完整性校验', () => {
   const toolManifest = JSON.parse(
     readFileSync(join(REPO_ROOT, 'cizhenyu.tool.json'), 'utf8')
   );
   assert.equal(toolManifest.protocolVersion, 1);
   assert.equal(toolManifest.id, 'geo');
   assert.ok(toolManifest.workbench?.url?.includes('20210'));
-  assert.ok(toolManifest.workbench?.requiredModels?.includes('geo-automation-engine'));
+  assert.ok(!toolManifest.workbench?.requiredModels?.includes('geo-automation-engine'));
 
-  const modelDir = join(REPO_ROOT, 'models', 'geo-automation-engine');
-  const modelManifest = JSON.parse(
-    readFileSync(join(modelDir, 'cizhenyu.model.json'), 'utf8')
-  );
-  assert.equal(modelManifest.protocolVersion, 1);
-  assert.equal(modelManifest.id, 'geo-automation-engine');
-  assert.equal(modelManifest.steps.length, 4);
-  assert.equal(modelManifest.outputs.length, 4);
-
-  for (const step of modelManifest.steps) {
-    const skillPath = join(modelDir, 'skills', step.skill, 'SKILL.md');
-    assert.ok(existsSync(skillPath), `缺失随包 Skill 文件: ${skillPath}`);
+  const agentIds = [
+    'geo-research',
+    'geo-audit',
+    'geo-knowledge',
+    'geo-content',
+    'geo-authority',
+    'geo-monitor',
+  ];
+  for (const id of agentIds) {
+    assert.ok(toolManifest.workbench?.requiredModels?.includes(id), `缺少 requiredModel ${id}`);
+    const modelDir = join(REPO_ROOT, 'models', id);
+    const modelManifest = JSON.parse(
+      readFileSync(join(modelDir, 'cizhenyu.model.json'), 'utf8')
+    );
+    assert.equal(modelManifest.protocolVersion, 1);
+    assert.equal(modelManifest.id, id);
+    assert.ok(modelManifest.steps.length >= 1);
+    assert.ok(modelManifest.outputs.length >= 1);
+    for (const step of modelManifest.steps) {
+      const skillPath = join(modelDir, 'skills', step.skill, 'SKILL.md');
+      assert.ok(existsSync(skillPath), `缺失随包 Skill 文件: ${skillPath}`);
+    }
+    for (const out of modelManifest.outputs) {
+      assert.ok(out.schemaFile, `输出项 ${out.key} 应绑定 schemaFile`);
+      const schemaPath = join(modelDir, 'templates', out.schemaFile);
+      assert.ok(existsSync(schemaPath), `缺失 Schema 契约文件: ${schemaPath}`);
+      const parsedSchema = JSON.parse(readFileSync(schemaPath, 'utf8'));
+      assert.equal(parsedSchema.type, 'object');
+    }
   }
-  for (const out of modelManifest.outputs) {
-    assert.ok(out.schemaFile, `输出项 ${out.key} 应绑定 schemaFile`);
-    const schemaPath = join(modelDir, 'templates', out.schemaFile);
-    assert.ok(existsSync(schemaPath), `缺失 Schema 契约文件: ${schemaPath}`);
-    const parsedSchema = JSON.parse(readFileSync(schemaPath, 'utf8'));
-    assert.equal(parsedSchema.type, 'object');
-  }
+  assert.ok((toolManifest.workbench?.modelBindings || []).length >= 6);
 });
 
 test('AEO 6 维技术审计与本地站点 llms.txt 写入校验', () => {
@@ -240,6 +251,30 @@ test('SQLite 持久化、提问裂变、可见性打分与 AI 质量门禁闭环
   assert.equal(riskyGate.passed, false);
   assert.ok(riskyGate.warnings.some((w) => w.includes('违规词')));
   assert.ok(riskyGate.warnings.some((w) => w.includes('FDA')));
+  assert.ok(riskyGate.checks.some((c) => c.key === 'kb_evidence'));
+
+  const noEvidenceGate = evaluateContentQualityGate(
+    {
+      title: 'CNC Guide',
+      blufSummary:
+        'When sourcing precision CNC aluminum parts for German OEM projects, buyers should verify ISO 9001 scope coverage, dimensional tolerance capability, batch traceability, and export packaging standards before issuing an RFQ to overseas manufacturers.',
+      bodyMarkdown:
+        '## Criteria\n\n## Matrix\n| A | B |\n| --- | --- |\n| 1 | 2 |\n',
+      faq: [
+        { question: 'Q1 about sourcing CNC?', answer: 'Answer needs enough words for scoring gate here.' },
+        { question: 'Q2 about certifications?', answer: 'Answer needs enough words for scoring gate here.' },
+        { question: 'Q3 about lead time?', answer: 'Answer needs enough words for scoring gate here.' },
+      ],
+      jsonLd: JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: [],
+      }),
+    },
+    { certifications: ['ISO 9001'], verifiedFacts: [] },
+    { kbHitCount: 0, kbEvidencePreview: '' },
+  );
+  assert.equal(noEvidenceGate.passed, false, '无知识证据且无事实卡应拦截发布闸门');
 
   // 验证 writeLlmsTxtToLocalSite 安全写入
   const mockSitesRoot = mkdtempSync(join(tmpdir(), 'geo-site-write-'));

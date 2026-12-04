@@ -10,6 +10,7 @@ interface QuestionsPageProps {
   onDeletePrompt: (id: string) => void;
   onFanoutPrompts: (countries: string[], preferBizModel: boolean) => void;
   onRunVisibility: () => void;
+  onBuildResearchSeed?: () => void;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -36,6 +37,7 @@ export function QuestionsPage({
   onDeletePrompt,
   onFanoutPrompts,
   onRunVisibility,
+  onBuildResearchSeed,
 }: QuestionsPageProps) {
   const [newQuestion, setNewQuestion] = useState('');
   const [role, setRole] = useState('procurement');
@@ -58,19 +60,27 @@ export function QuestionsPage({
     <div>
       <div className="gf-page-head">
         <div>
-          <h1 className="gf-page-title">客户问题库</h1>
+          <h1 className="gf-page-title">问题与 Prompt</h1>
           <p className="gf-page-desc">
-            收集海外客户在找供应商时会直接问 AI 的问题，系统会按这些问题帮您监测 AI 有没有推荐您。
+            研究用户向 AI 提出的自然语言问题（非仅关键词）。裂变后可写入意图分类与选题规划工件。
           </p>
         </div>
         <div className="gf-row">
           <button
             type="button"
             className="gf-btn"
+            disabled={prompts.length === 0 || Boolean(busyAction)}
+            onClick={onBuildResearchSeed}
+          >
+            {busyAction === 'researchSeed' ? '写入中…' : '写入意图/选题工件'}
+          </button>
+          <button
+            type="button"
+            className="gf-btn"
             disabled={prompts.length === 0 || busyAction === 'visibilityRun'}
             onClick={onRunVisibility}
           >
-            {busyAction === 'visibilityRun' ? '检测中…' : '用这些问题检测 AI 推荐'}
+            {busyAction === 'visibilityRun' ? '检测中…' : '用这些问题跑 AI 监测'}
           </button>
           <button
             type="button"
@@ -78,7 +88,7 @@ export function QuestionsPage({
             disabled={busyAction === 'fanout'}
             onClick={() => onFanoutPrompts(profile.targetCountries, deepMode)}
           >
-            {busyAction === 'fanout' ? '正在生成…' : '✨ AI 自动生成客户问题'}
+            {busyAction === 'fanout' ? '正在生成…' : 'AI 裂变客户问题'}
           </button>
         </div>
       </div>

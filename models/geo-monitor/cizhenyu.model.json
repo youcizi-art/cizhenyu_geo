@@ -1,0 +1,23 @@
+{
+  "protocolVersion": 1,
+  "id": "geo-monitor",
+  "name": "GEO Monitor Agent",
+  "category": "GEO 监测",
+  "tags": ["GEO", "AI监测", "引用率"],
+  "version": "1.0.0",
+  "executionMode": "on_demand",
+  "description": "汇总固定 Prompt 复测样本，产出监测面板与月报素材；不以传统 SEO 排名冒充 GEO。",
+  "goalPrompt": "你是 GEO Monitor 专家。基于真实探测样本汇总提及/推荐/引用指标与竞品对比，输出可交付报告。",
+  "inputs": [
+    {"key": "brandFactsJson", "label": "企业事实档案（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["brand-entity"]},
+    {"key": "taskParamsJson", "label": "监测样本与指标摘要（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["geo-prompt-db"]}
+  ],
+  "tools": {"required": [], "optional": ["firecrawl", "stagehand", "gsc", "dataforseo"]},
+  "steps": [
+    {"id": "monitor_report", "name": "监测面板与月报", "skill": "geo-monitor-report", "optional": false, "whenToUse": "汇总一轮或多轮复测结果时", "writeGate": "read_only", "consumesSteps": [], "produces": ["monitor_panel", "monthly_report"]}
+  ],
+  "outputs": [
+    {"key": "monitor_panel", "label": "AI 搜索监测面板", "file": "monitor_panel.json", "format": "json", "tags": ["geo-monitor-panel"], "schemaFile": "monitor_panel.schema.json"},
+    {"key": "monthly_report", "label": "GEO 运营月报素材", "file": "monthly_report.json", "format": "json", "tags": ["geo-monthly-report"], "schemaFile": "monthly_report.schema.json"}
+  ]
+}

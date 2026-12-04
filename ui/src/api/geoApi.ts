@@ -130,7 +130,7 @@ export function runVisibilityCheckApi(
 export function runTechAuditApi(
   projectId: string,
   siteUrl?: string
-): Promise<{ ok: boolean; audit: TechAuditRecord }> {
+): Promise<{ ok: boolean; audit: TechAuditRecord & { artifactMode?: string } }> {
   return requestJson('/api/audit/run', {
     method: 'POST',
     body: JSON.stringify({ projectId, siteUrl }),
@@ -154,7 +154,7 @@ export function generateDraftApi(params: {
   contentType: string;
   cmsCollection: string;
   preferBizModel: boolean;
-}): Promise<{ ok: boolean; mode: string; draft?: ContentDraft }> {
+}): Promise<{ ok: boolean; mode: string; draft?: ContentDraft; kbHitCount?: number }> {
   return requestJson('/api/drafts/generate', {
     method: 'POST',
     body: JSON.stringify(params),
@@ -263,6 +263,72 @@ export function gapPlanApi(
   return requestJson('/api/gap/plan', {
     method: 'POST',
     body: JSON.stringify({ projectId, preferBizModel }),
+  });
+}
+
+export function diagnosisPackApi(projectId: string): Promise<{ ok: boolean; mode: string; diagnosis?: unknown }> {
+  return requestJson('/api/diagnosis/pack', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function researchSeedApi(projectId: string): Promise<{ ok: boolean; mode: string }> {
+  return requestJson('/api/research/seed', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function authorityScoutApi(projectId: string): Promise<{
+  ok: boolean;
+  mode: string;
+  authorityPlan?: import('../types/geo').AuthorityPlan;
+  mentions?: import('../types/geo').AuthorityMentions;
+}> {
+  return requestJson('/api/authority/scout', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function knowledgeEntityPackApi(projectId: string): Promise<{
+  ok: boolean;
+  mode: string;
+  brandEntity?: Record<string, unknown>;
+  brandKg?: Record<string, unknown>;
+  schemaPlan?: Record<string, unknown>;
+  factCheck?: {
+    score?: number;
+    issues?: Array<{ severity?: string; issue?: string }>;
+    kbDocCount?: number;
+    kbTitles?: string[];
+  };
+}> {
+  return requestJson('/api/knowledge/entity-pack', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function monitorTrendApi(
+  projectId: string
+): Promise<{ ok: boolean; trend: import('../types/geo').MonitorTrend }> {
+  return requestJson('/api/monitor/trend', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
+  });
+}
+
+export function monthlyMonitorReportApi(projectId: string): Promise<{
+  ok: boolean;
+  mode: string;
+  monthlyReport?: import('../types/geo').MonthlyMonitorReport;
+  trend?: import('../types/geo').MonitorTrend;
+}> {
+  return requestJson('/api/monitor/monthly-report', {
+    method: 'POST',
+    body: JSON.stringify({ projectId }),
   });
 }
 

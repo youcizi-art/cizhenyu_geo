@@ -31,6 +31,7 @@ const CHECK_LABELS: Record<string, string> = {
   faq_coverage: '文末问答完整（≥3 组）',
   json_ld: '结构化标签无语法错误',
   fact_compliance: '无夸大词与虚假认证',
+  kb_evidence: '知识证据已注入',
 };
 
 /**
@@ -111,7 +112,7 @@ export function ContentPage({
         <div>
           <h1 className="gf-page-title">内容管理</h1>
           <p className="gf-page-desc">
-            根据客户常问问题，结合您的真实品牌资料写专业文章，通过质检后一键发布到官网。
+            成文强制检索 CRM 知识证据并注入；质检含证据闸门，未通过不得推送 CMS。
           </p>
         </div>
       </div>
@@ -224,6 +225,15 @@ export function ContentPage({
                 <strong style={{ fontSize: 15 }}>
                   发布前质检：{activeDraft.gateScore} / 100 分
                 </strong>
+                <span
+                  className={`gf-pill ${activeDraft.gateReport?.passed ? 'ok' : 'warn'}`}
+                  style={{ marginLeft: 8 }}
+                >
+                  {activeDraft.gateReport?.passed ? '可发布' : '闸门未过'}
+                </span>
+                <span className="gf-pill info" style={{ marginLeft: 8 }}>
+                  CRM 证据 {Number(activeDraft.gateReport?.kbHitCount || 0)} 条
+                </span>
                 {activeDraft.recheckDueAt && (
                   <span className="gf-pill ok" style={{ marginLeft: 8 }}>
                     已约 {new Date(activeDraft.recheckDueAt).toLocaleDateString()} 自动复查
@@ -237,7 +247,12 @@ export function ContentPage({
                 <button
                   type="button"
                   className="gf-btn sm"
-                  disabled={!profile.siteKey}
+                  disabled={!profile.siteKey || !activeDraft.gateReport?.passed}
+                  title={
+                    activeDraft.gateReport?.passed
+                      ? '推送到 CMS 草稿'
+                      : '需先通过含知识证据的质检闸门'
+                  }
                   onClick={() => setConfirmMode('draft')}
                 >
                   存到官网草稿箱
@@ -245,7 +260,12 @@ export function ContentPage({
                 <button
                   type="button"
                   className="gf-btn sm green"
-                  disabled={!profile.siteKey}
+                  disabled={!profile.siteKey || !activeDraft.gateReport?.passed}
+                  title={
+                    activeDraft.gateReport?.passed
+                      ? '正式发布到官网'
+                      : '需先通过含知识证据的质检闸门'
+                  }
                   onClick={() => setConfirmMode('publish')}
                 >
                   正式发布到官网
@@ -255,6 +275,23 @@ export function ContentPage({
                 </button>
               </div>
             </div>
+            {activeDraft.gateReport?.kbEvidencePreview ? (
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: 8,
+                  padding: 10,
+                  marginBottom: 12,
+                  fontSize: 12,
+                  color: '#475569',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                <strong style={{ color: '#0f172a' }}>已注入证据预览</strong>
+                <div style={{ marginTop: 6 }}>{activeDraft.gateReport.kbEvidencePreview.slice(0, 360)}</div>
+              </div>
+            ) : null}
 
             {confirmMode && (
               <div className="gf-alert-banner" style={{ marginBottom: 14 }}>

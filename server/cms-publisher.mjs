@@ -93,10 +93,17 @@ export async function pushDraftToCms(draftId, options = {}) {
     throw new Error('请先在品牌资料中填写绑定的 CMS 站点标识（siteKey）');
   }
 
-  const gate = evaluateContentQualityGate(draft, profile);
+  const gate = evaluateContentQualityGate(draft, profile, {
+    kbHitCount: draft.gateReport?.kbHitCount,
+    kbEvidencePreview: draft.gateReport?.kbEvidencePreview,
+    kbError: draft.gateReport?.kbError,
+  });
   if (!gate.passed && options.forceAllowLowScore !== true) {
+    const evidenceFail = (gate.checks || []).some((c) => c.key === 'kb_evidence' && !c.passed);
     throw new Error(
-      `内容尚未通过质量门禁（当前 ${gate.score} 分，需 ≥70 分且无违规夸大词）。请先根据门禁提示修订后再发布。`
+      evidenceFail
+        ? `发布闸门拦截：缺少知识库证据或企业事实卡（质检 ${gate.score} 分）。请先在「知识库」补证据或在「连接与资料」登记可核验事实后再发布。`
+        : `内容尚未通过质量门禁（当前 ${gate.score} 分，需 ≥70 分且无违规夸大词）。请先根据门禁提示修订后再发布。`,
     );
   }
 

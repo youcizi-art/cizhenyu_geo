@@ -1,0 +1,25 @@
+{
+  "protocolVersion": 1,
+  "id": "geo-knowledge",
+  "name": "GEO Knowledge Agent",
+  "category": "GEO 实体",
+  "tags": ["GEO", "实体", "知识库"],
+  "version": "1.0.0",
+  "executionMode": "on_demand",
+  "description": "构建品牌实体、知识图谱草案、事实一致性与 Schema 方案；知识正文真源在 CRM KB。",
+  "goalPrompt": "你是 GEO Knowledge 专家。统一品牌/产品/能力实体，检查事实一致性，产出可供 CRM KB 与 Schema 使用的结构化工件。",
+  "inputs": [
+    {"key": "brandFactsJson", "label": "企业事实档案（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["client-profile"]},
+    {"key": "taskParamsJson", "label": "实体建设参数", "valueType": "textarea", "required": false, "recommendedTags": ["product-report"]}
+  ],
+  "tools": {"required": ["crmmcp"], "optional": ["firecrawl", "cmsmcp"]},
+  "steps": [
+    {"id": "entity_builder", "name": "品牌实体与知识图谱", "skill": "geo-entity-builder", "optional": false, "whenToUse": "建立或刷新品牌实体资料时", "writeGate": "read_only", "consumesSteps": [], "produces": ["brand_entity", "brand_kg", "schema_plan", "fact_check"]}
+  ],
+  "outputs": [
+    {"key": "brand_entity", "label": "品牌实体资料库", "file": "brand_entity.json", "format": "json", "tags": ["brand-entity"], "schemaFile": "brand_entity.schema.json"},
+    {"key": "brand_kg", "label": "企业知识图谱草案", "file": "brand_kg.json", "format": "json", "tags": ["brand-kg"], "schemaFile": "brand_kg.schema.json"},
+    {"key": "schema_plan", "label": "结构化数据优化方案", "file": "schema_plan.json", "format": "json", "tags": ["schema-plan"], "schemaFile": "schema_plan.schema.json"},
+    {"key": "fact_check", "label": "事实一致性检查", "file": "fact_check.json", "format": "json", "tags": ["fact-consistency"], "schemaFile": "fact_check.schema.json"}
+  ]
+}

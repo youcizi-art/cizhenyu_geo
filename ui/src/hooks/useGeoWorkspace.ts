@@ -5,9 +5,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addPromptsApi,
+  authorityScoutApi,
   cancelJobApi,
   deleteDraftApi,
   deletePromptApi,
+  diagnosisPackApi,
   ensureKeywordPoolApi,
   extractProfileFromSiteApi,
   fanoutPromptsApi,
@@ -18,9 +20,12 @@ import {
   kbDocumentsSaveApi,
   kbSearchApi,
   kbSyncFromCmsApi,
+  knowledgeEntityPackApi,
+  monthlyMonitorReportApi,
   openExternalUrl,
   publishDraftToCmsApi,
   publishTruthArtifactApi,
+  researchSeedApi,
   runTechAuditApi,
   runVisibilityCheckApi,
   saveDraftApi,
@@ -32,13 +37,19 @@ import {
   writeLocalLlmsTxtApi,
 } from '../api/geoApi';
 import type {
+  AgentLaunchRequest,
+  AuthorityMentions,
+  AuthorityPlan,
   BootstrapResponse,
   ContentDraft,
   GapPlan,
   KbDocumentSummary,
+  KnowledgeEntityPackSummary,
+  MonthlyMonitorReport,
   ProjectProfile,
   TrackingPrompt,
 } from '../types/geo';
+import { launchGeoAgent, summarizeKnowledgePack } from './geoAgentLaunch';
 
 export interface ToastNotice {
   type: 'success' | 'error' | 'info';
@@ -57,6 +68,12 @@ export function useGeoWorkspace() {
   const [busyAction, setBusyAction] = useState<string>('');
   const [notice, setNotice] = useState<ToastNotice | null>(null);
   const [lastGapPlan, setLastGapPlan] = useState<GapPlan | null>(null);
+  const [lastAuthorityPack, setLastAuthorityPack] = useState<{
+    authorityPlan?: AuthorityPlan;
+    mentions?: AuthorityMentions;
+  } | null>(null);
+  const [lastKnowledgePack, setLastKnowledgePack] = useState<KnowledgeEntityPackSummary | null>(null);
+  const [lastMonthlyReport, setLastMonthlyReport] = useState<MonthlyMonitorReport | null>(null);
 
   const showNotice = useCallback((type: ToastNotice['type'], text: string) => {
     setNotice({ type, text });
@@ -227,8 +244,18 @@ export function useGeoWorkspace() {
 
   const runAudit = useCallback(
     (siteUrl?: string) =>
-      runAction('techAudit', () => runTechAuditApi(selectedProjectId, siteUrl), '网站体检已完成'),
-    [runAction, selectedProjectId]
+      runAction('techAudit', async () => {
+        const res = await runTechAuditApi(selectedProjectId, siteUrl);
+        const mode = res.audit?.artifactMode;
+        showNotice(
+          'success',
+          mode === 'artifact'
+            ? '网站体检已完成，tech-audit-geo 已写入工件池'
+            : '网站体检已完成',
+        );
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice]
   );
 
   const writeLocalLlms = useCallback(
@@ -252,9 +279,18 @@ export function useGeoWorkspace() {
       runAction('generateDraft', async () => {
         const res = await generateDraftApi({ projectId: selectedProjectId, ...params });
         if (res.mode === 'async_biz_model') {
-          showNotice('info', 'AI 正在后台撰写文章，完成后会自动出现在列表中');
+          showNotice(
+            'info',
+            `AI 正在后台撰写（已检索知识证据 ${Number((res as { kbHitCount?: number }).kbHitCount || 0)} 条）…`,
+          );
         } else {
-          showNotice('success', '文章已生成并完成发布前质检');
+          const hits = Number((res as { kbHitCount?: number }).kbHitCount || 0);
+          showNotice(
+            'success',
+            hits > 0
+              ? `文章已生成并完成质检（注入 CRM 证据 ${hits} 条）`
+              : '文章已生成并完成质检（未命中 CRM 证据，已用企业事实卡兜底）',
+          );
         }
         return res;
       }),
@@ -406,6 +442,112 @@ export function useGeoWorkspace() {
     [runAction, selectedProjectId, showNotice]
   );
 
+  const buildDiagnosisPack = useCallback(
+    () =>
+      runAction('diagnosisPack', async () => {
+        const res = await diagnosisPackApi(selectedProjectId);
+        showNotice(
+          'success',
+          res.mode === 'artifact' ? '诊断包已写入项目工件池' : '诊断包已生成（工件池暂不可用，仅本地）',
+        );
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice],
+  );
+
+  const buildResearchSeed = useCallback(
+    () =>
+      runAction('researchSeed', async () => {
+        const res = await researchSeedApi(selectedProjectId);
+        showNotice(
+          'success',
+          res.mode === 'artifact'
+            ? '已写入 Prompt 库 / 意图分类 / 选题规划工件'
+            : '研究种子已生成（工件池暂不可用，仅本地）',
+        );
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice],
+  );
+
+  const scoutAuthority = useCallback(
+    () =>
+      runAction('authorityScout', async () => {
+        const res = await authorityScoutApi(selectedProjectId);
+        setLastAuthorityPack({
+          authorityPlan: res.authorityPlan,
+          mentions: res.mentions,
+        });
+        showNotice(
+          'success',
+          res.mode === 'artifact' ? '外部权威计划已写入工件池' : '权威计划已生成（仅本地）',
+        );
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice],
+  );
+
+  const buildKnowledgeEntityPack = useCallback(
+    () =>
+      runAction('knowledgeEntity', async () => {
+        const res = await knowledgeEntityPackApi(selectedProjectId);
+        setLastKnowledgePack(summarizeKnowledgePack(res));
+        showNotice(
+          'success',
+          res.mode === 'artifact'
+            ? '实体/图谱/Schema/一致性工件已写入项目工件池'
+            : '知识实体包已生成（工件池暂不可用，仅本地）',
+        );
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice],
+  );
+
+  const buildMonthlyReport = useCallback(
+    () =>
+      runAction('monthlyReport', async () => {
+        const res = await monthlyMonitorReportApi(selectedProjectId);
+        if (res.monthlyReport) setLastMonthlyReport(res.monthlyReport);
+        showNotice(
+          'success',
+          res.mode === 'artifact'
+            ? '月报素材已写入 geo-monthly-report 工件'
+            : '月报素材已生成（工件池暂不可用，仅本地）',
+        );
+        return res;
+      }),
+    [runAction, selectedProjectId, showNotice],
+  );
+
+  const launchAgent = useCallback(
+    (req: AgentLaunchRequest) =>
+      launchGeoAgent(req, {
+        researchSeed: buildResearchSeed,
+        knowledgeEntity: buildKnowledgeEntityPack,
+        authorityScout: scoutAuthority,
+        diagnosisPack: buildDiagnosisPack,
+        gapPlan: () => runGapPlan(true),
+        visibility: runVisibility,
+        techAudit: () => runAudit(),
+        monthlyReport: buildMonthlyReport,
+        content: generateDraft,
+        onMissingQuery: () => showNotice('error', '缺少要攻克的买家问题，无法拉起 geo-content'),
+        onUnknown: (kind) => showNotice('error', `未知 Agent 动作：${kind}`),
+      }),
+    [
+      buildResearchSeed,
+      buildKnowledgeEntityPack,
+      scoutAuthority,
+      buildDiagnosisPack,
+      runGapPlan,
+      runVisibility,
+      runAudit,
+      buildMonthlyReport,
+      generateDraft,
+      showNotice,
+    ],
+  );
+
   return {
     data,
     selectedProjectId,
@@ -413,6 +555,9 @@ export function useGeoWorkspace() {
     busyAction,
     notice,
     lastGapPlan,
+    lastAuthorityPack,
+    lastKnowledgePack,
+    lastMonthlyReport,
     notify: showNotice,
     reload,
     switchProject,
@@ -441,5 +586,11 @@ export function useGeoWorkspace() {
     importGscPrompts,
     runGapPlan,
     ensureKeywordPool,
+    buildDiagnosisPack,
+    buildResearchSeed,
+    scoutAuthority,
+    buildKnowledgeEntityPack,
+    buildMonthlyReport,
+    launchAgent,
   };
 }

@@ -158,6 +158,20 @@ export function getDb() {
   } catch {
     // column already exists
   }
+  // GEO 监测样本扩展：完整回答、推荐、准确性、快照路径
+  for (const sql of [
+    `ALTER TABLE visibility_results ADD COLUMN recommended INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE visibility_results ADD COLUMN answer_full TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE visibility_results ADD COLUMN accuracy_note TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE visibility_results ADD COLUMN snapshot_path TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE visibility_results ADD COLUMN locale TEXT NOT NULL DEFAULT ''`,
+  ]) {
+    try {
+      db.exec(sql);
+    } catch {
+      // column already exists
+    }
+  }
   sharedDb = db;
   return db;
 }

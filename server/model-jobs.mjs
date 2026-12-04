@@ -1,7 +1,7 @@
 /**
- * 随包无头业务模型（geo-automation-engine）任务调度与智能兜底生成引擎
- * 优先通过 Deploy 能力桥调用随包业务模型，后台异步轮询直至产物校验入库；
- * 当 Deploy CLI 尚未配置或离线调试时，自动降级至直连网关/专家结构化模板，保障核心流程高可用。
+ * GEO 六 Agent 无头任务调度与智能兜底生成引擎
+ * 优先经 Deploy 桥调用随包业务模型（geo-research / geo-content / geo-audit …）；
+ * CLI 未就绪时降级网关/专家模板。
  */
 import {
   approveBizModelRun,
@@ -19,7 +19,9 @@ import {
 import { resolveLlmProbeEndpoints } from './paths.mjs';
 import { evaluateContentQualityGate } from './quality-gate.mjs';
 
-const MODEL_ID = 'geo-automation-engine';
+const MODEL_RESEARCH = 'geo-research';
+const MODEL_CONTENT = 'geo-content';
+const MODEL_AUDIT = 'geo-audit';
 
 function slugify(input) {
   const base = String(input || '')
@@ -193,7 +195,8 @@ async function tryGenerateJsonViaGateway(systemPrompt, userPrompt) {
   }
 }
 
-function pollBizRunInBackground(jobId, projectId, runId, outputFile, onParsedOutput) {
+function pollBizRunInBackground(jobId, projectId, runId, outputFile, onParsedOutput, modelId) {
+  const mid = String(modelId || '').trim();
   let attempts = 0;
   const timer = setInterval(async () => {
     attempts += 1;
@@ -203,21 +206,21 @@ function pollBizRunInBackground(jobId, projectId, runId, outputFile, onParsedOut
       return;
     }
     try {
-      const st = await getBizModelRunStatus(runId, projectId, MODEL_ID);
+      const st = await getBizModelRunStatus(runId, projectId, mid);
       const statusStr = st?.live?.status || st?.run?.meta?.status || 'running';
       if (statusStr === 'succeeded' || statusStr === 'completed') {
         clearInterval(timer);
-        const out = await readBizModelRunOutput(projectId, MODEL_ID, runId, outputFile);
+        const out = await readBizModelRunOutput(projectId, mid, runId, outputFile);
         if (out?.parsedJson) {
           const result = await onParsedOutput(out.parsedJson);
           try {
-            await approveBizModelRun(projectId, MODEL_ID, runId);
+            await approveBizModelRun(projectId, mid, runId);
           } catch {
             // 归档失败不影响工作台主数据落库
           }
           updateModelJob(jobId, {
             status: 'completed',
-            message: '随包业务模型已完成生成并校验入库',
+            message: '业务模型已完成生成并校验入库',
             result,
           });
         } else {
@@ -269,7 +272,7 @@ export async function triggerPromptFanout(projectId, options = {}) {
     try {
       const started = await startBizModelRun({
         projectId,
-        modelId: MODEL_ID,
+        modelId: MODEL_RESEARCH,
         inputValues: {
           brandFactsJson: JSON.stringify(profileForFanout),
           taskParamsJson: JSON.stringify({
@@ -285,13 +288,20 @@ export async function triggerPromptFanout(projectId, options = {}) {
         projectId,
         'prompt_fanout',
         started.runId,
-        '正在通过随包业务模型裂变多角色买家提问…',
-        { countries }
+        '正在通过 geo-research 裂变多角色买家提问…',
+        { countries, modelId: MODEL_RESEARCH }
       );
-      pollBizRunInBackground(job.id, projectId, started.runId, 'prompts_fanout.json', async (parsed) => {
-        const res = addTrackingPrompts(projectId, Array.isArray(parsed.prompts) ? parsed.prompts : []);
-        return { added: res.added };
-      });
+      pollBizRunInBackground(
+        job.id,
+        projectId,
+        started.runId,
+        'prompts_fanout.json',
+        async (parsed) => {
+          const res = addTrackingPrompts(projectId, Array.isArray(parsed.prompts) ? parsed.prompts : []);
+          return { added: res.added };
+        },
+        MODEL_RESEARCH,
+      );
       return { mode: 'async_biz_model', job };
     } catch {
       // 若能力桥或 CLI 未就绪，无缝切换至即时智能生成
@@ -321,6 +331,11 @@ export async function generateGeoContentDraft(projectId, params = {}) {
 
   const { safeKbEvidenceForQuery } = await import('./crm-kb-client.mjs');
   const kbEvidence = await safeKbEvidenceForQuery(profile, targetQuery);
+  const evidenceOpts = {
+    kbHitCount: kbEvidence.hitCount,
+    kbEvidencePreview: kbEvidence.evidenceText || '',
+    kbError: kbEvidence.error || '',
+  };
   const factsForModel = {
     ...profile,
     crmKbEvidence: kbEvidence.evidenceText || undefined,
@@ -332,7 +347,7 @@ export async function generateGeoContentDraft(projectId, params = {}) {
     try {
       const started = await startBizModelRun({
         projectId,
-        modelId: MODEL_ID,
+        modelId: MODEL_CONTENT,
         inputValues: {
           brandFactsJson: JSON.stringify(factsForModel),
           taskParamsJson: JSON.stringify({
@@ -348,26 +363,33 @@ export async function generateGeoContentDraft(projectId, params = {}) {
         projectId,
         'citation_content',
         started.runId,
-        `正在为「${targetQuery.slice(0, 42)}」编排生成夺位文章…`,
-        { targetQuery, contentType }
+        `正在通过 geo-content 为「${targetQuery.slice(0, 42)}」生成夺位文章…`,
+        { targetQuery, contentType, modelId: MODEL_CONTENT, kbHitCount: kbEvidence.hitCount }
       );
-      pollBizRunInBackground(job.id, projectId, started.runId, 'content_draft.json', async (parsed) => {
-        const gateReport = evaluateContentQualityGate(parsed, profile);
-        const saved = upsertContentDraft({
-          projectId,
-          promptId: params.promptId || '',
-          targetQuery,
-          contentType,
-          cmsCollection,
-          ...parsed,
-          gateScore: gateReport.score,
-          gateReport,
-          status: 'draft',
-          bizRunId: started.runId,
-        });
-        return { draftId: saved.id, gateScore: saved.gateScore };
-      });
-      return { mode: 'async_biz_model', job };
+      pollBizRunInBackground(
+        job.id,
+        projectId,
+        started.runId,
+        'content_draft.json',
+        async (parsed) => {
+          const gateReport = evaluateContentQualityGate(parsed, profile, evidenceOpts);
+          const saved = upsertContentDraft({
+            projectId,
+            promptId: params.promptId || '',
+            targetQuery,
+            contentType,
+            cmsCollection,
+            ...parsed,
+            gateScore: gateReport.score,
+            gateReport,
+            status: 'draft',
+            bizRunId: started.runId,
+          });
+          return { draftId: saved.id, gateScore: saved.gateScore, kbHitCount: kbEvidence.hitCount };
+        },
+        MODEL_CONTENT,
+      );
+      return { mode: 'async_biz_model', job, kbHitCount: kbEvidence.hitCount };
     } catch {
       // 无缝回退至网关/事实模板直生
     }
@@ -383,7 +405,7 @@ export async function generateGeoContentDraft(projectId, params = {}) {
       ? aiDraft
       : buildFactAnchoredDraftFallback(profile, targetQuery, contentType);
 
-  const gateReport = evaluateContentQualityGate(rawDraft, profile);
+  const gateReport = evaluateContentQualityGate(rawDraft, profile, evidenceOpts);
   const saved = upsertContentDraft({
     projectId,
     promptId: params.promptId || '',
@@ -422,7 +444,7 @@ export async function triggerGapStrategy(projectId, params = {}) {
     try {
       const started = await startBizModelRun({
         projectId,
-        modelId: MODEL_ID,
+        modelId: MODEL_AUDIT,
         inputValues: {
           brandFactsJson: JSON.stringify(profile),
           taskParamsJson: JSON.stringify(taskParams),
@@ -434,12 +456,17 @@ export async function triggerGapStrategy(projectId, params = {}) {
         projectId,
         'gap_strategy',
         started.runId,
-        '正在生成 AI 引用差距与夺位计划…',
-        taskParams
+        '正在通过 geo-audit 生成差距与机会清单…',
+        { ...taskParams, modelId: MODEL_AUDIT }
       );
-      pollBizRunInBackground(job.id, projectId, started.runId, 'gap_plan.json', async (parsed) => ({
-        plan: parsed,
-      }));
+      pollBizRunInBackground(
+        job.id,
+        projectId,
+        started.runId,
+        'gap_plan.json',
+        async (parsed) => ({ plan: parsed }),
+        MODEL_AUDIT,
+      );
       return { mode: 'async_biz_model', job };
     } catch {
       // fall through

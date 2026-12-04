@@ -2,7 +2,17 @@
  * 外贸 GEO 工作台 — 前后端共享领域类型定义
  */
 
-export type TabKey = 'overview' | 'tracking' | 'content' | 'questions' | 'knowledge' | 'sitecheck' | 'brand';
+/** 8 交付模块导航 + 连接资料 */
+export type TabKey =
+  | 'overview'
+  | 'diagnosis'
+  | 'prompts'
+  | 'knowledge'
+  | 'tech'
+  | 'content'
+  | 'authority'
+  | 'monitor'
+  | 'brand';
 
 export interface ProjectSummary {
   id: string;
@@ -84,6 +94,7 @@ export interface VisibilityResultItem {
   engine: string;
   country: string;
   mentioned: boolean;
+  recommended?: boolean;
   rankPosition: number;
   mentionCount: number;
   sentiment: string;
@@ -91,6 +102,10 @@ export interface VisibilityResultItem {
   citations: string[];
   competitorHits: string[];
   answerExcerpt: string;
+  answerFull?: string;
+  accuracyNote?: string;
+  snapshotPath?: string;
+  locale?: string;
   createdAt: string;
 }
 
@@ -145,6 +160,8 @@ export interface TechAuditRecord {
   llmsTxt: string;
   jsonLd: string;
   createdAt: string;
+  artifactMode?: 'artifact' | 'local_only' | string;
+  artifactError?: string;
 }
 
 export interface FaqPair {
@@ -166,6 +183,45 @@ export interface QualityGateReport {
   passed: boolean;
   checks: QualityGateCheck[];
   warnings: string[];
+  kbHitCount?: number;
+  kbEvidencePreview?: string;
+  kbError?: string;
+}
+
+export interface AuthorityPlanAction {
+  channel: string;
+  priority: number;
+  action: string;
+  needsHumanConfirm?: boolean;
+}
+
+export interface AuthorityPlan {
+  generatedAt?: string;
+  summary?: string;
+  actions?: AuthorityPlanAction[];
+}
+
+export interface AuthorityMentionRow {
+  source?: string;
+  competitorOrOutlet?: string;
+  mentionCount?: number;
+  note?: string;
+}
+
+export interface AuthorityMentions {
+  generatedAt?: string;
+  brandName?: string;
+  mentions?: AuthorityMentionRow[];
+  errorsFound?: unknown[];
+}
+
+export interface KnowledgeEntityPackSummary {
+  mode: string;
+  factScore?: number;
+  kbDocCount?: number;
+  issues?: Array<{ severity?: string; issue?: string }>;
+  schemaPageCount?: number;
+  nodeCount?: number;
 }
 
 export interface ContentDraft {
@@ -230,9 +286,107 @@ export interface SeoSnapshot {
 
 export interface GapPlan {
   summary?: string;
-  days30?: Array<{ priority?: number; query?: string; action?: string; contentType?: string }>;
+  days30?: Array<{
+    priority?: number;
+    title?: string;
+    query?: string;
+    action?: string;
+    contentType?: string;
+  }>;
   days60?: Array<{ priority?: number; query?: string; action?: string }>;
   competitors?: unknown[];
+}
+
+export interface MonitorEngineTrend {
+  engine: string;
+  latestMentionRate: number | null;
+  delta: number;
+  points: Array<{
+    runId: string;
+    createdAt: string;
+    mentionRate: number | null;
+    samples: number;
+  }>;
+}
+
+export interface MonitorTrend {
+  generatedAt: string;
+  runCount: number;
+  latest: {
+    runId: string;
+    createdAt: string;
+    mentionRate: number;
+    recommendedRate: number;
+    avgScore: number;
+    sampleCount: number;
+    byEngine: Array<{
+      engine: string;
+      samples: number;
+      mentions: number;
+      recommended: number;
+      mentionRate: number;
+      recommendedRate: number;
+    }>;
+  } | null;
+  wow: {
+    mentionRateDelta: number;
+    recommendedRateDelta: number;
+    avgScoreDelta: number;
+    sampleCountDelta: number;
+    hasPrevious: boolean;
+  } | null;
+  weekOverWeek: {
+    weekStart: string;
+    avgMentionRate: number;
+    avgRecommendedRate: number;
+    mentionRateDelta: number;
+    recommendedRateDelta: number;
+    hasPreviousWeek: boolean;
+  } | null;
+  engineTrends: MonitorEngineTrend[];
+  weeks?: Array<{
+    weekStart: string;
+    runs: number;
+    samples: number;
+    avgMentionRate: number;
+    avgRecommendedRate: number;
+  }>;
+}
+
+export interface MonthlyMonitorReport {
+  generatedAt?: string;
+  brandName?: string;
+  summary?: string;
+  metrics?: Record<string, number>;
+  wow?: MonitorTrend['wow'];
+  weekOverWeek?: MonitorTrend['weekOverWeek'];
+  engineTrends?: MonitorEngineTrend[];
+  wins?: string[];
+  gaps?: Array<{
+    query?: string;
+    urgency?: string;
+    action?: string;
+    recommendedContentType?: string;
+  }>;
+  nextTasks?: Array<{ agent?: string; title?: string; priority?: number }>;
+}
+
+export type AgentLaunchKind =
+  | 'research_seed'
+  | 'knowledge_entity'
+  | 'authority_scout'
+  | 'diagnosis_pack'
+  | 'gap_plan'
+  | 'visibility'
+  | 'tech_audit'
+  | 'content'
+  | 'monthly_report';
+
+export interface AgentLaunchRequest {
+  kind: AgentLaunchKind;
+  targetQuery?: string;
+  contentType?: string;
+  promptId?: string;
 }
 
 export interface WorkspaceSnapshot {
@@ -246,6 +400,7 @@ export interface WorkspaceSnapshot {
   drafts: ContentDraft[];
   jobs: ModelJob[];
   seo?: SeoSnapshot;
+  monitorTrend?: MonitorTrend | null;
 }
 
 export interface ProbeEndpointInfo {

@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { AuthStatusBar } from './components/AuthStatusBar';
+import { AuthorityPage } from './components/AuthorityPage';
 import { BrandSettingsPage } from './components/BrandSettingsPage';
 import { ContentPage } from './components/ContentPage';
+import { DiagnosisPage } from './components/DiagnosisPage';
 import { KnowledgePage } from './components/KnowledgePage';
 import { OverviewPage } from './components/OverviewPage';
 import { QuestionsPage } from './components/QuestionsPage';
@@ -11,8 +14,7 @@ import { useGeoWorkspace } from './hooks/useGeoWorkspace';
 import type { CitationOpportunity, TabKey } from './types/geo';
 
 /**
- * SEO·GEO 站上增长工作台主框架。
- * 鉴权 / 项目切换由 Deploy 工作台壳窗顶栏负责，本页只展示桥状态摘要。
+ * SEO·GEO 站上增长工作台：8 大交付模块导航 + Auth 状态条。
  */
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -38,15 +40,16 @@ export function App() {
   }
 
   if (!ws.data) {
-    return <div className="gf-empty" style={{ paddingTop: 140 }}>无法连接本地工作台服务，请确认工具已启动。</div>;
+    return (
+      <div className="gf-empty" style={{ paddingTop: 140 }}>
+        无法连接本地工作台服务，请确认工具已启动。
+      </div>
+    );
   }
 
   const { workspace, projects, bridge, probeEndpoints, cmsCollections, context, keywordPool } =
     ws.data;
   const runningJobs = workspace?.jobs.filter((j) => j.status === 'running') || [];
-  const cmsOk = Boolean(context?.cms?.loggedIn);
-  const crmOk = Boolean(context?.crm?.loggedIn);
-  const cfOk = Boolean(context?.cf?.authorized);
 
   return (
     <div className="gf-layout">
@@ -63,23 +66,13 @@ export function App() {
 
       <div className="gf-main-wrap">
         <header className="gf-topbar">
-          <div className="gf-row">
-            <span className={`gf-pill ${bridge.connected ? 'ok' : 'danger'}`}>
-              {bridge.connected ? '已连接磁帧鱼客户端' : '未连接磁帧鱼客户端'}
-            </span>
-            <span className={`gf-pill ${cmsOk ? 'ok' : 'neutral'}`}>
-              {cmsOk ? 'CMS 已登录' : 'CMS 未登录'}
-            </span>
-            <span className={`gf-pill ${crmOk ? 'ok' : 'neutral'}`}>
-              {crmOk ? 'CRM 已登录' : 'CRM 未登录'}
-            </span>
-            <span className={`gf-pill ${cfOk ? 'ok' : 'neutral'}`}>
-              {cfOk ? 'CF 已授权' : 'CF 未授权'}
-            </span>
-            <span className="gf-pill info">
-              AI 检测通道：{probeEndpoints.length > 0 ? '已就绪' : '搜索模式'}
-            </span>
-          </div>
+          <AuthStatusBar
+            context={context}
+            bridgeConnected={bridge.connected}
+            probeReady={probeEndpoints.length > 0}
+            onOpened={() => void ws.reload(ws.selectedProjectId)}
+            onError={(msg) => ws.notify('error', msg)}
+          />
 
           <div className="gf-row">
             {runningJobs.map((job) => (
@@ -123,6 +116,7 @@ export function App() {
                 <OverviewPage
                   workspace={workspace}
                   keywordPool={keywordPool}
+                  monthlyReport={ws.lastMonthlyReport}
                   busyAction={ws.busyAction}
                   onNavigate={setActiveTab}
                   onRefresh={() => void ws.reload(ws.selectedProjectId)}
@@ -132,10 +126,36 @@ export function App() {
                   onRefreshSeo={() => void ws.refreshSeo()}
                   onImportGscPrompts={() => void ws.importGscPrompts()}
                   onEnsureKeywordPool={(force) => void ws.ensureKeywordPool(Boolean(force))}
+                  onBuildDiagnosisPack={() => void ws.buildDiagnosisPack()}
+                  onBuildResearchSeed={() => void ws.buildResearchSeed()}
+                  onLaunchAgent={(req) => {
+                    void ws.launchAgent(req).then(() => {
+                      if (req.kind === 'content') setActiveTab('content');
+                      if (req.kind === 'knowledge_entity') setActiveTab('knowledge');
+                      if (req.kind === 'authority_scout') setActiveTab('authority');
+                      if (req.kind === 'tech_audit') setActiveTab('tech');
+                      if (req.kind === 'monthly_report' || req.kind === 'visibility') {
+                        setActiveTab('monitor');
+                      }
+                    });
+                  }}
                 />
               )}
 
-              {activeTab === 'questions' && (
+              {activeTab === 'diagnosis' && (
+                <DiagnosisPage
+                  workspace={workspace}
+                  busyAction={ws.busyAction}
+                  gapPlan={ws.lastGapPlan}
+                  onRunVisibility={() => void ws.runVisibility()}
+                  onRunAudit={(url) => void ws.runAudit(url)}
+                  onRunGapPlan={() => void ws.runGapPlan(true)}
+                  onBuildDiagnosisPack={() => void ws.buildDiagnosisPack()}
+                  onNavigate={setActiveTab}
+                />
+              )}
+
+              {activeTab === 'prompts' && (
                 <QuestionsPage
                   profile={workspace.profile}
                   prompts={workspace.prompts}
@@ -145,19 +165,30 @@ export function App() {
                   onDeletePrompt={(id) => void ws.removePrompt(id)}
                   onFanoutPrompts={(countries, deep) => void ws.fanoutPrompts(countries, deep)}
                   onRunVisibility={() => void ws.runVisibility()}
+                  onBuildResearchSeed={() => void ws.buildResearchSeed()}
                 />
               )}
 
-              {activeTab === 'tracking' && (
+              {activeTab === 'monitor' && (
                 <TrackingPage
                   runs={workspace.runs}
                   results={workspace.latestResults}
                   insights={workspace.insights}
+                  monitorTrend={workspace.monitorTrend}
+                  monthlyReport={ws.lastMonthlyReport}
                   busyAction={ws.busyAction}
                   onRunVisibility={() => void ws.runVisibility()}
                   onWriteForOpportunity={handleWriteForOpportunity}
                   onOpenExternalUrl={(url) => void ws.openUrl(url)}
                   onRunGapPlan={() => void ws.runGapPlan(false)}
+                  onBuildMonthlyReport={() => void ws.buildMonthlyReport()}
+                  onLaunchAgent={(req) => {
+                    void ws.launchAgent(req).then(() => {
+                      if (req.kind === 'content') setActiveTab('content');
+                      if (req.kind === 'knowledge_entity') setActiveTab('knowledge');
+                      if (req.kind === 'authority_scout') setActiveTab('authority');
+                    });
+                  }}
                   gapPlan={ws.lastGapPlan}
                 />
               )}
@@ -181,6 +212,7 @@ export function App() {
                   profile={workspace.profile}
                   bridgeConnected={bridge.connected}
                   busyAction={ws.busyAction}
+                  knowledgePack={ws.lastKnowledgePack}
                   onSearch={(query) => ws.kbSearch(query)}
                   onList={(search) => ws.kbListDocuments(search)}
                   onSave={async (doc) => {
@@ -188,16 +220,26 @@ export function App() {
                   }}
                   onSaveCrmSiteId={(crmSiteId) => void ws.saveProfile({ crmSiteId })}
                   onSyncFromCms={() => void ws.kbSyncFromCms()}
+                  onBuildEntityPack={() => void ws.buildKnowledgeEntityPack()}
                 />
               )}
 
-              {activeTab === 'sitecheck' && (
+              {activeTab === 'tech' && (
                 <SiteCheckPage
                   profile={workspace.profile}
                   audit={workspace.latestAudit}
                   busyAction={ws.busyAction}
                   onRunAudit={(url) => void ws.runAudit(url)}
                   onWriteLocalLlms={(siteKey, txt) => void ws.writeLocalLlms(siteKey, txt)}
+                />
+              )}
+
+              {activeTab === 'authority' && (
+                <AuthorityPage
+                  workspace={workspace}
+                  busyAction={ws.busyAction}
+                  authorityPack={ws.lastAuthorityPack}
+                  onScoutAuthority={() => void ws.scoutAuthority()}
                 />
               )}
 

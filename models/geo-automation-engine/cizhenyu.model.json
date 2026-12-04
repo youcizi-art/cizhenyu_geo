@@ -6,7 +6,7 @@
   "tags": ["GEO", "AI搜索优化", "外贸独立站", "随包引擎"],
   "version": "1.0.0",
   "executionMode": "on_demand",
-  "description": "随 GEO 自动优化平台内置的无头 AI 业务模型：支持海外买家多角色高意图提问裂变、竞品引用空白诊断、严格锚定企业真实事实的夺位内容生产，以及 llms.txt 与 JSON-LD 结构化资产生成。",
+  "description": "[已弃用] 能力已拆至 geo-research / geo-audit / geo-content / geo-knowledge / geo-authority / geo-monitor。请勿在工作台 requiredModels 中继续依赖本模型。",
   "goalPrompt": "你是资深外贸 B2B GEO（Generative Engine Optimization）专家。请严格阅读本次任务输入中的企业真实事实档案（brandFactsJson）与场景参数（taskParamsJson），只执行本次勾选的 Skill 步骤，并将结果以严格合法的 UTF-8 JSON 写入 outputs/ 目录对应文件，绝不编造未在企业事实档案中出现的认证、产能或客户案例。",
   "inputs": [
     {

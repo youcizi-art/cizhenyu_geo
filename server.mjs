@@ -32,7 +32,13 @@ import {
   crmKbSyncFromCms,
   resolveCrmSiteId,
 } from './server/crm-kb-client.mjs';
+import { buildAuthorityScoutPack } from './server/authority-scout.mjs';
+import { buildDiagnosisPack } from './server/diagnosis-pack.mjs';
+import { buildKnowledgeEntityPack } from './server/knowledge-entity.mjs';
 import { generateGeoContentDraft, triggerGapStrategy, triggerPromptFanout } from './server/model-jobs.mjs';
+import { upsertMonitorPanelArtifact } from './server/monitor-panel.mjs';
+import { buildMonitorTrend, buildMonthlyMonitorReport } from './server/monitor-report.mjs';
+import { buildResearchSeedArtifacts } from './server/research-seed.mjs';
 import {
   getSeoSnapshot,
   importGscQueriesAsPrompts,
@@ -171,6 +177,12 @@ function syncProfileWithDeployProject(project) {
 function buildWorkspaceSnapshot(projectId) {
   const runs = listVisibilityRuns(projectId, 12);
   const latestRunId = runs[0]?.id || '';
+  let monitorTrend = null;
+  try {
+    monitorTrend = buildMonitorTrend(projectId);
+  } catch {
+    monitorTrend = null;
+  }
   return {
     projectId,
     profile: getProjectProfile(projectId),
@@ -182,6 +194,7 @@ function buildWorkspaceSnapshot(projectId) {
     drafts: listContentDrafts(projectId),
     jobs: listModelJobs(projectId, 10),
     seo: getSeoSnapshot(projectId),
+    monitorTrend,
   };
 }
 
@@ -288,8 +301,13 @@ const POST_ROUTES = {
   '/api/prompts/fanout': async (body) => triggerPromptFanout(requireProjectId(body), body),
   '/api/visibility/run': async (body) => {
     const projectId = requireProjectId(body);
-    await executeVisibilityRun(projectId, body);
-    return { workspace: buildWorkspaceSnapshot(projectId) };
+    const run = await executeVisibilityRun(projectId, body);
+    try {
+      await upsertMonitorPanelArtifact(projectId, run?.runId || '');
+    } catch {
+      // 工件写入失败不阻断监测主流程
+    }
+    return { workspace: buildWorkspaceSnapshot(projectId), runId: run?.runId || '' };
   },
   '/api/audit/run': async (body) => ({
     audit: await runSiteTechAudit(requireProjectId(body), String(body.siteUrl || '')),
@@ -302,7 +320,11 @@ const POST_ROUTES = {
   '/api/drafts/save': async (body) => {
     const draftInput = body.draft || {};
     const profile = getProjectProfile(requireProjectId(draftInput));
-    const gateReport = evaluateContentQualityGate(draftInput, profile);
+    const gateReport = evaluateContentQualityGate(draftInput, profile, {
+      kbHitCount: draftInput.gateReport?.kbHitCount,
+      kbEvidencePreview: draftInput.gateReport?.kbEvidencePreview,
+      kbError: draftInput.gateReport?.kbError,
+    });
     return { draft: upsertContentDraft({ ...draftInput, gateScore: gateReport.score, gateReport }) };
   },
   '/api/drafts/delete': async (body) => {
@@ -348,6 +370,14 @@ const POST_ROUTES = {
   '/api/seo/import-gsc-prompts': async (body) =>
     importGscQueriesAsPrompts(requireProjectId(body), body),
   '/api/gap/plan': async (body) => triggerGapStrategy(requireProjectId(body), body),
+  '/api/diagnosis/pack': async (body) => buildDiagnosisPack(requireProjectId(body)),
+  '/api/research/seed': async (body) => buildResearchSeedArtifacts(requireProjectId(body)),
+  '/api/knowledge/entity-pack': async (body) => buildKnowledgeEntityPack(requireProjectId(body)),
+  '/api/authority/scout': async (body) => buildAuthorityScoutPack(requireProjectId(body)),
+  '/api/monitor/trend': async (body) => ({
+    trend: buildMonitorTrend(requireProjectId(body)),
+  }),
+  '/api/monitor/monthly-report': async (body) => buildMonthlyMonitorReport(requireProjectId(body)),
   '/api/artifacts/keyword-pool': async (body) => {
     const projectId = requireProjectId(body);
     const kp = await getKeywordPoolArtifact(projectId);

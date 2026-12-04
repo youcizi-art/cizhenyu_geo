@@ -1,29 +1,33 @@
 import { useEffect, useState } from 'react';
-import type { KbDocumentSummary, ProjectProfile } from '../types/geo';
+import type { KbDocumentSummary, KnowledgeEntityPackSummary, ProjectProfile } from '../types/geo';
 
 interface KnowledgePageProps {
   profile: ProjectProfile;
   bridgeConnected: boolean;
   busyAction: string;
+  knowledgePack: KnowledgeEntityPackSummary | null;
   onSearch: (query: string) => Promise<{ hits: unknown[]; count: number; error?: string }>;
   onList: (search?: string) => Promise<{ documents: KbDocumentSummary[]; count: number }>;
   onSave: (doc: { title: string; content: string; domain: string; lang: string }) => Promise<void>;
   onSaveCrmSiteId: (crmSiteId: string) => void;
   onSyncFromCms: () => void;
+  onBuildEntityPack: () => void;
 }
 
 /**
- * CRM 知识库操作页：数据写入 chatonline；本页仅编排，不做本地知识仓。
+ * CRM 知识库 + geo-knowledge 实体/一致性/Schema 交付页
  */
 export function KnowledgePage({
   profile,
   bridgeConnected,
   busyAction,
+  knowledgePack,
   onSearch,
   onList,
   onSave,
   onSaveCrmSiteId,
   onSyncFromCms,
+  onBuildEntityPack,
 }: KnowledgePageProps) {
   const [crmSiteId, setCrmSiteId] = useState(profile.crmSiteId || profile.siteKey || '');
   const [searchQuery, setSearchQuery] = useState('');
@@ -60,12 +64,20 @@ export function KnowledgePage({
     <div>
       <div className="gf-page-head">
         <div>
-          <h1 className="gf-page-title">知识库</h1>
+          <h1 className="gf-page-title">知识库与品牌实体</h1>
           <p className="gf-page-desc">
-            知识正文保存在 CRM（智能客服知识库）。本页经 Deploy 调用 crmmcp 读写；权限跟随当前 CRM 登录账号。
+            知识正文保存在 CRM；本页可生成品牌实体、知识图谱、Schema 方案与事实一致性检查，供内容工厂作证据真源。
           </p>
         </div>
         <div className="gf-row">
+          <button
+            type="button"
+            className="gf-btn primary"
+            disabled={Boolean(busyAction)}
+            onClick={onBuildEntityPack}
+          >
+            {busyAction === 'knowledgeEntity' ? '生成中…' : '生成实体/一致性工件'}
+          </button>
           <button type="button" className="gf-btn" disabled={Boolean(busyAction)} onClick={() => void refreshList()}>
             刷新文档列表
           </button>
@@ -79,6 +91,35 @@ export function KnowledgePage({
           </button>
         </div>
       </div>
+
+      {knowledgePack && (
+        <div className="gf-card" style={{ marginBottom: 16 }}>
+          <div className="gf-between" style={{ marginBottom: 10 }}>
+            <strong>最近一次实体包</strong>
+            <span className={`gf-pill ${knowledgePack.mode === 'artifact' ? 'ok' : 'warn'}`}>
+              {knowledgePack.mode === 'artifact' ? '已写入工件池' : '仅本地'}
+            </span>
+          </div>
+          <div className="gf-row" style={{ gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+            <span>一致性得分：{knowledgePack.factScore ?? '—'} / 100</span>
+            <span>CRM 文档：{knowledgePack.kbDocCount ?? 0}</span>
+            <span>图谱节点：{knowledgePack.nodeCount ?? 0}</span>
+            <span>Schema 优先页：{knowledgePack.schemaPageCount ?? 0}</span>
+          </div>
+          {(knowledgePack.issues || []).length > 0 && (
+            <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13 }}>
+              {knowledgePack.issues!.slice(0, 6).map((issue, idx) => (
+                <li key={`${issue.issue}-${idx}`}>
+                  <span className={`gf-pill ${issue.severity === 'high' ? 'danger' : issue.severity === 'medium' ? 'warn' : 'info'}`}>
+                    {issue.severity || 'info'}
+                  </span>{' '}
+                  {issue.issue}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="gf-card" style={{ marginBottom: 16 }}>
         <div className="gf-row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>

@@ -94,6 +94,9 @@ export function SiteCheckPage({
                 </div>
                 <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>
                   检查网址：{audit.siteUrl} · 检查时间：{new Date(audit.createdAt).toLocaleString()}
+                  {audit.artifactMode
+                    ? ` · 工件 ${audit.artifactMode === 'artifact' ? '已写入 tech-audit-geo' : '仅本地'}`
+                    : ''}
                 </div>
               </div>
               <span className={`gf-pill ${audit.totalScore >= 75 ? 'ok' : audit.totalScore >= 45 ? 'warn' : 'danger'}`}>

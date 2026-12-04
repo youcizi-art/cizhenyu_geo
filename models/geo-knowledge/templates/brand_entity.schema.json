@@ -1,0 +1,1 @@
+{"type":"object","required":["brandName"],"properties":{"brandName":{"type":"string"},"aliases":{"type":"array"},"products":{"type":"array"},"capabilities":{"type":"array"},"markets":{"type":"array"}}}

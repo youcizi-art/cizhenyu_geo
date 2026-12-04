@@ -1,7 +1,10 @@
 import { Fragment, useState } from 'react';
 import type {
+  AgentLaunchRequest,
   CitationOpportunity,
   GapPlan,
+  MonitorTrend,
+  MonthlyMonitorReport,
   VisibilityInsights,
   VisibilityResultItem,
   VisibilityRun,
@@ -11,12 +14,22 @@ interface TrackingPageProps {
   runs: VisibilityRun[];
   results: VisibilityResultItem[];
   insights: VisibilityInsights;
+  monitorTrend?: MonitorTrend | null;
+  monthlyReport?: MonthlyMonitorReport | null;
   busyAction: string;
   onRunVisibility: () => void;
   onWriteForOpportunity: (opp: CitationOpportunity) => void;
   onOpenExternalUrl: (url: string) => void;
   onRunGapPlan: () => void;
+  onBuildMonthlyReport: () => void;
+  onLaunchAgent: (req: AgentLaunchRequest) => void;
   gapPlan: GapPlan | null;
+}
+
+function deltaText(n: number | undefined | null) {
+  const v = Number(n || 0);
+  if (!v) return '持平';
+  return v > 0 ? `+${v}` : `${v}`;
 }
 
 const SENTIMENT_LABELS: Record<string, string> = {
@@ -32,11 +45,15 @@ export function TrackingPage({
   runs,
   results,
   insights,
+  monitorTrend,
+  monthlyReport,
   busyAction,
   onRunVisibility,
   onWriteForOpportunity,
   onOpenExternalUrl,
   onRunGapPlan,
+  onBuildMonthlyReport,
+  onLaunchAgent,
   gapPlan,
 }: TrackingPageProps) {
   const [countryFilter, setCountryFilter] = useState('ALL');
@@ -44,6 +61,8 @@ export function TrackingPage({
 
   const countries = Array.from(new Set(results.map((r) => r.country)));
   const filtered = countryFilter === 'ALL' ? results : results.filter((r) => r.country === countryFilter);
+  const wow = monitorTrend?.wow;
+  const week = monitorTrend?.weekOverWeek;
 
   return (
     <div>
@@ -51,10 +70,18 @@ export function TrackingPage({
         <div>
           <h1 className="gf-page-title">AI 推荐追踪</h1>
           <p className="gf-page-desc">
-            模拟海外客户向 AI 提问，实时查看您和同行的推荐情况，找出同行被推荐但您缺席的高价值问题。
+            多引擎复测、周环比与月报素材；缺口可一键拉起 geo-content / geo-audit，不以传统排名冒充 GEO。
           </p>
         </div>
         <div className="gf-row">
+          <button
+            type="button"
+            className="gf-btn"
+            disabled={Boolean(busyAction)}
+            onClick={onBuildMonthlyReport}
+          >
+            {busyAction === 'monthlyReport' ? '生成中…' : '生成月报工件'}
+          </button>
           <button
             type="button"
             className="gf-btn"
@@ -88,6 +115,127 @@ export function TrackingPage({
           </button>
         </div>
       </div>
+
+      <div
+        className="gf-card"
+        style={{
+          marginBottom: 18,
+          display: 'grid',
+          gap: 12,
+          gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))',
+        }}
+      >
+        <div>
+          <div className="gf-muted">轮次环比·提及率</div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>
+            {monitorTrend?.latest ? `${monitorTrend.latest.mentionRate}%` : '—'}
+          </div>
+          <div className="gf-help">
+            {wow?.hasPrevious ? `较上轮 ${deltaText(wow.mentionRateDelta)} pt` : '需至少两轮监测'}
+          </div>
+        </div>
+        <div>
+          <div className="gf-muted">周环比·提及率</div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>
+            {week ? `${week.avgMentionRate}%` : '—'}
+          </div>
+          <div className="gf-help">
+            {week?.hasPreviousWeek ? `较上周 ${deltaText(week.mentionRateDelta)} pt` : '周数据积累中'}
+          </div>
+        </div>
+        <div>
+          <div className="gf-muted">推荐率</div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>
+            {monitorTrend?.latest ? `${monitorTrend.latest.recommendedRate}%` : '—'}
+          </div>
+          <div className="gf-help">
+            {wow?.hasPrevious ? `较上轮 ${deltaText(wow.recommendedRateDelta)} pt` : '—'}
+          </div>
+        </div>
+        <div>
+          <div className="gf-muted">监测轮次</div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>{monitorTrend?.runCount || runs.length}</div>
+          <div className="gf-help">引擎数 {monitorTrend?.engineTrends?.length || 0}</div>
+        </div>
+      </div>
+
+      {(monitorTrend?.engineTrends?.length || 0) > 0 && (
+        <div className="gf-card" style={{ marginBottom: 18 }}>
+          <strong style={{ fontSize: 14 }}>多引擎提及率趋势</strong>
+          <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+            {monitorTrend!.engineTrends.slice(0, 8).map((e) => (
+              <div key={e.engine} className="gf-between" style={{ fontSize: 13 }}>
+                <span className="gf-pill info">{e.engine}</span>
+                <span>
+                  {e.latestMentionRate == null ? '—' : `${e.latestMentionRate}%`}
+                  <span className="gf-help" style={{ marginLeft: 8 }}>
+                    环比 {deltaText(e.delta)} pt
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {monthlyReport && (
+        <div className="gf-card" style={{ marginBottom: 18 }}>
+          <strong style={{ fontSize: 14 }}>最近月报素材</strong>
+          <p style={{ fontSize: 13, color: '#4b5563', margin: '8px 0' }}>{monthlyReport.summary}</p>
+          {(monthlyReport.nextTasks || []).length > 0 && (
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>
+              {monthlyReport.nextTasks!.slice(0, 5).map((t, i) => (
+                <li key={`${t.agent}-${i}`} style={{ marginBottom: 6 }}>
+                  <strong>{t.agent}</strong>：{t.title}{' '}
+                  {t.agent === 'geo-content' && insights.opportunities[0] ? (
+                    <button
+                      type="button"
+                      className="gf-btn sm"
+                      onClick={() =>
+                        onLaunchAgent({
+                          kind: 'content',
+                          targetQuery: insights.opportunities[0].promptText,
+                          contentType: insights.opportunities[0].recommendedContentType,
+                          promptId: insights.opportunities[0].promptId,
+                        })
+                      }
+                    >
+                      拉起
+                    </button>
+                  ) : null}
+                  {t.agent === 'geo-audit' ? (
+                    <button
+                      type="button"
+                      className="gf-btn sm"
+                      onClick={() => onLaunchAgent({ kind: 'gap_plan' })}
+                    >
+                      拉起
+                    </button>
+                  ) : null}
+                  {t.agent === 'geo-knowledge' ? (
+                    <button
+                      type="button"
+                      className="gf-btn sm"
+                      onClick={() => onLaunchAgent({ kind: 'knowledge_entity' })}
+                    >
+                      拉起
+                    </button>
+                  ) : null}
+                  {t.agent === 'geo-authority' ? (
+                    <button
+                      type="button"
+                      className="gf-btn sm"
+                      onClick={() => onLaunchAgent({ kind: 'authority_scout' })}
+                    >
+                      拉起
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {gapPlan && (
         <div className="gf-card" style={{ marginBottom: 18 }}>
@@ -180,13 +328,30 @@ export function TrackingPage({
                     )}
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className="gf-btn sm primary"
-                      onClick={() => onWriteForOpportunity(opp)}
-                    >
-                      去写文章抢占 →
-                    </button>
+                    <div className="gf-row" style={{ gap: 4 }}>
+                      <button
+                        type="button"
+                        className="gf-btn sm primary"
+                        disabled={Boolean(busyAction)}
+                        onClick={() =>
+                          onLaunchAgent({
+                            kind: 'content',
+                            promptId: opp.promptId,
+                            targetQuery: opp.promptText,
+                            contentType: opp.recommendedContentType,
+                          })
+                        }
+                      >
+                        拉起 geo-content
+                      </button>
+                      <button
+                        type="button"
+                        className="gf-btn sm"
+                        onClick={() => onWriteForOpportunity(opp)}
+                      >
+                        去编辑
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

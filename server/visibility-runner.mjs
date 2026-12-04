@@ -117,8 +117,14 @@ export function scoreVisibilityResponse(answerText, citations, profile) {
   }
   score = Math.max(0, Math.min(100, score));
 
+  // 推荐：被提及且排位靠前，或答案含 recommend / best / shortlist 等词
+  const recommendCue =
+    /\b(recommend|recommended|best|shortlist|top\s*pick|首选|推荐)\b/i.test(text);
+  const recommended = Boolean(mentioned && (rankPosition === 1 || recommendCue));
+
   return {
     mentioned,
+    recommended,
     rankPosition,
     mentionCount,
     citedOwnSite,
@@ -242,6 +248,9 @@ export async function executeVisibilityRun(projectId, options = {}) {
         ...scored,
         citations: [],
         answerExcerpt: fallbackText,
+        answerFull: fallbackText,
+        locale: p.country || 'US',
+        snapshotPath: `runs/${runId}/${p.id}/baseline-diagnostic.txt`,
       });
       perPromptScores.push(scored.score);
       if (scored.mentioned) promptAnyMention = true;
@@ -257,7 +266,10 @@ export async function executeVisibilityRun(projectId, options = {}) {
           country: p.country,
           ...scored,
           citations: out.citations,
-          answerExcerpt: out.answer.slice(0, 900),
+          answerExcerpt: String(out.answer || '').slice(0, 900),
+          answerFull: String(out.answer || ''),
+          locale: p.country || 'US',
+          snapshotPath: `runs/${runId}/${p.id}/${String(out.engine || 'engine').replace(/[^\w.-]+/g, '_')}.txt`,
         });
         perPromptScores.push(scored.score);
         if (scored.mentioned) promptAnyMention = true;

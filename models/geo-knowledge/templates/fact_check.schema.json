@@ -1,0 +1,1 @@
+{"type":"object","required":["issues"],"properties":{"issues":{"type":"array"},"score":{"type":"number"}}}

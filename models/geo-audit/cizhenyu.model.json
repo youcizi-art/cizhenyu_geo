@@ -1,0 +1,25 @@
+{
+  "protocolVersion": 1,
+  "id": "geo-audit",
+  "name": "GEO Audit Agent",
+  "category": "GEO 诊断",
+  "tags": ["GEO", "诊断", "技术审计"],
+  "version": "1.0.0",
+  "executionMode": "on_demand",
+  "description": "诊断 AI 搜索可见度与网站技术/结构化问题，产出诊断报告、机会清单与技术审计。",
+  "goalPrompt": "你是 GEO Audit 专家。基于 brandFactsJson、监测摘要与站点事实，只执行勾选步骤，输出可交付诊断工件。",
+  "inputs": [
+    {"key": "brandFactsJson", "label": "企业事实档案（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["client-profile", "brand-entity"]},
+    {"key": "taskParamsJson", "label": "诊断参数（含监测摘要）", "valueType": "textarea", "required": false, "recommendedTags": ["geo-monitor-panel", "keyword-pool"]}
+  ],
+  "tools": {"required": ["firecrawl"], "optional": ["gsc", "scrapling", "crawl4ai", "dataforseo"]},
+  "steps": [
+    {"id": "gap_strategy", "name": "可见度差距与机会清单", "skill": "geo-gap-strategist", "optional": false, "whenToUse": "完成初轮监测后生成诊断与机会", "writeGate": "read_only", "consumesSteps": [], "produces": ["gap_plan", "diagnosis"]},
+    {"id": "tech_audit", "name": "站点技术与结构化审计", "skill": "geo-tech-audit", "optional": true, "whenToUse": "需要 robots/schema/可访问性诊断时", "writeGate": "read_only", "consumesSteps": [], "produces": ["tech_audit"]}
+  ],
+  "outputs": [
+    {"key": "gap_plan", "label": "机会清单与夺位计划", "file": "gap_plan.json", "format": "json", "tags": ["geo-opportunity-list", "geo-strategy"], "schemaFile": "gap_plan.schema.json"},
+    {"key": "diagnosis", "label": "AI 搜索可见度诊断报告", "file": "diagnosis.json", "format": "json", "tags": ["geo-diagnosis"], "schemaFile": "diagnosis.schema.json"},
+    {"key": "tech_audit", "label": "技术与结构化审计", "file": "tech_audit.json", "format": "json", "tags": ["tech-audit-geo"], "schemaFile": "tech_audit.schema.json"}
+  ]
+}

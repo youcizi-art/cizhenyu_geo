@@ -302,13 +302,48 @@ export async function runSiteTechAudit(projectId, overrideUrl = '') {
   );
   const assets = buildRecommendedSiteAssets(profile, origin);
 
-  return saveTechAudit(projectId, {
+  const audit = saveTechAudit(projectId, {
     siteUrl: homepage,
     totalScore,
     dimensions,
     llmsTxt: assets.llmsTxt,
     jsonLd: assets.jsonLd,
   });
+
+  const techAuditGeo = {
+    generatedAt: audit.createdAt || new Date().toISOString(),
+    siteUrl: homepage,
+    totalScore,
+    dimensions,
+    recommendations: dimensions
+      .filter((d) => d.status !== 'pass')
+      .map((d) => ({ key: d.key, status: d.status, action: d.finding })),
+    hasLlmsTxt: Boolean(llmsRes?.ok),
+    robotsStatus: robotsEval.status,
+  };
+
+  try {
+    const { upsertProjectArtifact } = await import('./bridge-client.mjs');
+    await upsertProjectArtifact({
+      projectId,
+      sourceId: 'geo-audit',
+      sourceName: 'GEO Audit Agent',
+      outputKey: 'tech-audit',
+      label: '技术与结构化审计',
+      fileName: 'tech_audit.json',
+      format: 'json',
+      tags: ['tech-audit-geo'],
+      content: techAuditGeo,
+    });
+    return { ...audit, artifactMode: 'artifact', techAuditGeo };
+  } catch (err) {
+    return {
+      ...audit,
+      artifactMode: 'local_only',
+      techAuditGeo,
+      artifactError: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 /**

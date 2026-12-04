@@ -14,34 +14,36 @@ const NAV_GROUPS: Array<{
   items: Array<{ key: TabKey; mark: string; label: string }>;
 }> = [
   {
-    title: '数据',
-    items: [{ key: 'overview', mark: '总', label: '数据中心' }],
-  },
-  {
-    title: '获客与监测',
+    title: '运营闭环',
     items: [
-      { key: 'questions', mark: '问', label: '客户问题库' },
-      { key: 'tracking', mark: '追', label: 'AI 推荐追踪' },
+      { key: 'overview', mark: '总', label: '总览' },
+      { key: 'diagnosis', mark: '诊', label: '诊断' },
     ],
   },
   {
-    title: '内容与知识',
+    title: '研究与实体',
     items: [
-      { key: 'content', mark: '文', label: '内容任务' },
-      { key: 'knowledge', mark: '知', label: '知识库' },
+      { key: 'prompts', mark: '问', label: '问题与 Prompt' },
+      { key: 'knowledge', mark: '知', label: '品牌实体与知识' },
+      { key: 'tech', mark: '技', label: '网站技术' },
     ],
   },
   {
-    title: '网站与资料',
+    title: '执行与监测',
     items: [
-      { key: 'sitecheck', mark: '检', label: '网站体检' },
-      { key: 'brand', mark: '连', label: '连接与资料' },
+      { key: 'content', mark: '文', label: '内容工厂' },
+      { key: 'authority', mark: '权', label: '外部权威' },
+      { key: 'monitor', mark: '测', label: 'AI 监测' },
     ],
+  },
+  {
+    title: '底座',
+    items: [{ key: 'brand', mark: '连', label: '连接与资料' }],
   },
 ];
 
 /**
- * 左侧导航：SEO·GEO 站上增长工作台
+ * 左侧导航：8 大交付模块 + 连接资料
  */
 export function SidebarNav({
   activeTab,
@@ -59,7 +61,7 @@ export function SidebarNav({
     <aside className="gf-sidebar">
       <div className="gf-logo">
         <span>SEO·GEO</span>
-        <span style={{ fontSize: 12, color: '#9ca3af', fontWeight: 400 }}>站上增长</span>
+        <span style={{ fontSize: 12, color: '#9ca3af', fontWeight: 400 }}>AI 搜索可见度</span>
       </div>
 
       <nav style={{ flex: 1 }}>

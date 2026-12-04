@@ -1,0 +1,22 @@
+{
+  "protocolVersion": 1,
+  "id": "geo-content",
+  "name": "GEO Content Agent",
+  "category": "GEO 内容",
+  "tags": ["GEO", "内容", "可引用"],
+  "version": "1.0.0",
+  "executionMode": "on_demand",
+  "description": "基于知识库证据生成/优化可引用 GEO 内容；发布须人工确认（confirm_write）。",
+  "goalPrompt": "你是 GEO Content 专家。严格锚定 CRM/事实证据生成可引用内容，禁止编造认证与产能。",
+  "inputs": [
+    {"key": "brandFactsJson", "label": "企业事实与 KB 证据（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["brand-entity", "client-profile"]},
+    {"key": "taskParamsJson", "label": "选题与体裁参数", "valueType": "textarea", "required": true, "recommendedTags": ["geo-topic-plan", "geo-prompt-db"]}
+  ],
+  "tools": {"required": [], "optional": ["firecrawl", "cmsmcp", "crmmcp"]},
+  "steps": [
+    {"id": "citation_content", "name": "事实锚定 GEO 内容", "skill": "geo-citation-writer", "optional": false, "whenToUse": "针对空白 Prompt 生成夺位内容时", "writeGate": "read_only", "consumesSteps": [], "produces": ["content_draft"]}
+  ],
+  "outputs": [
+    {"key": "content_draft", "label": "GEO 结构化文章草稿", "file": "content_draft.json", "format": "json", "tags": ["geo-article", "geo-content"], "schemaFile": "content_draft.schema.json"}
+  ]
+}

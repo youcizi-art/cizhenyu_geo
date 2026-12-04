@@ -31,12 +31,14 @@ export function createVisibilityRun(projectId, triggerType = 'manual', engines =
 export function insertVisibilityResult(item) {
   const db = getDb();
   const id = randomUUID();
+  const fullAnswer = String(item.answerFull || item.answerExcerpt || '');
   db.prepare(`
     INSERT INTO visibility_results (
       id, run_id, project_id, prompt_id, prompt_text, engine, country,
       mentioned, rank_position, mention_count, sentiment, score,
-      citations_json, competitor_hits_json, answer_excerpt, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      citations_json, competitor_hits_json, answer_excerpt, created_at,
+      recommended, answer_full, accuracy_note, snapshot_path, locale
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     String(item.runId),
@@ -52,8 +54,13 @@ export function insertVisibilityResult(item) {
     Number(item.score || 0),
     JSON.stringify(Array.isArray(item.citations) ? item.citations : []),
     JSON.stringify(Array.isArray(item.competitorHits) ? item.competitorHits : []),
-    String(item.answerExcerpt || ''),
-    nowIso()
+    String(item.answerExcerpt || fullAnswer.slice(0, 900)),
+    nowIso(),
+    item.recommended ? 1 : 0,
+    fullAnswer,
+    String(item.accuracyNote || ''),
+    String(item.snapshotPath || ''),
+    String(item.locale || ''),
   );
   return id;
 }
@@ -114,6 +121,7 @@ export function listVisibilityResults(projectId, runId = '') {
     engine: r.engine,
     country: r.country,
     mentioned: Boolean(r.mentioned),
+    recommended: Boolean(r.recommended),
     rankPosition: Number(r.rank_position || 0),
     mentionCount: Number(r.mention_count || 0),
     sentiment: r.sentiment,
@@ -121,6 +129,10 @@ export function listVisibilityResults(projectId, runId = '') {
     citations: parseJsonSafe(r.citations_json, []),
     competitorHits: parseJsonSafe(r.competitor_hits_json, []),
     answerExcerpt: r.answer_excerpt,
+    answerFull: r.answer_full || r.answer_excerpt || '',
+    accuracyNote: r.accuracy_note || '',
+    snapshotPath: r.snapshot_path || '',
+    locale: r.locale || '',
     createdAt: r.created_at,
   }));
 }

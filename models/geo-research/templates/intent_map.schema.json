@@ -1,0 +1,1 @@
+{"type":"object","required":["intents"],"properties":{"summary":{"type":"string"},"intents":{"type":"array","items":{"type":"object","required":["intent"],"properties":{"intent":{"type":"string"},"label":{"type":"string"},"promptCount":{"type":"number"},"examplePrompts":{"type":"array","items":{"type":"string"}}}}}}}
