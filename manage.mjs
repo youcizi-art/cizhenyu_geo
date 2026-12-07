@@ -16,7 +16,7 @@ import {
   pidPath,
   portPath,
   resolveNode,
-} from './server/paths.mjs';
+} from './server/core/paths.mjs';
 
 function readIntFile(filePath) {
   if (!existsSync(filePath)) return 0;

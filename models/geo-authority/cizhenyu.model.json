@@ -3,21 +3,59 @@
   "id": "geo-authority",
   "name": "GEO Authority Agent",
   "category": "GEO 权威",
-  "tags": ["GEO", "第三方提及", "品牌声誉"],
+  "tags": ["GEO", "第三方提及", "品牌声誉", "外部权威"],
   "version": "1.0.0",
   "executionMode": "on_demand",
-  "description": "发现第三方提及与权威来源，产出曝光计划与提及报告；不自动发帖。",
-  "goalPrompt": "你是 GEO Authority 专家。调研第三方提及与行业权威来源，输出可执行计划，禁止伪造媒体背书。",
+  "description": "外部权威与品牌声誉：第三方提及发现、行业权威来源清单、曝光计划。默认只产出研究与计划，不自动发帖。",
+  "goalPrompt": "你是品牌声誉与外部权威研究员。基于公开网页证据列出第三方提及与可执行曝光计划，禁止伪造媒体报道或评测。",
   "inputs": [
-    {"key": "brandFactsJson", "label": "企业事实档案（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["brand-entity"]},
-    {"key": "taskParamsJson", "label": "权威建设参数", "valueType": "textarea", "required": false, "recommendedTags": ["competitor-list"]}
+    {
+      "key": "brandFactsJson",
+      "label": "企业可信事实档案（JSON）",
+      "valueType": "textarea",
+      "required": true,
+      "recommendedTags": ["brand-entity"]
+    },
+    {
+      "key": "taskParamsJson",
+      "label": "权威研究参数（JSON）",
+      "valueType": "textarea",
+      "required": false,
+      "recommendedTags": ["competitor-list"]
+    }
   ],
-  "tools": {"required": ["firecrawl"], "optional": ["stagehand"]},
+  "tools": {
+    "required": ["firecrawl"],
+    "optional": ["stagehand", "dataforseo"]
+  },
   "steps": [
-    {"id": "authority_scout", "name": "第三方提及与权威来源", "skill": "geo-authority-scout", "optional": false, "whenToUse": "需要外部权威建设计划时", "writeGate": "read_only", "consumesSteps": [], "produces": ["authority_plan", "mentions"]}
+    {
+      "id": "authority_scout",
+      "name": "第三方提及与权威来源清单",
+      "skill": "geo-authority-scout",
+      "optional": false,
+      "whenToUse": "需要外部品牌提及盘点与曝光计划时执行。",
+      "writeGate": "read_only",
+      "consumesSteps": [],
+      "produces": ["authority_plan", "third_party_mentions"]
+    }
   ],
   "outputs": [
-    {"key": "authority_plan", "label": "品牌外部曝光计划", "file": "authority_plan.json", "format": "json", "tags": ["authority-plan"], "schemaFile": "authority_plan.schema.json"},
-    {"key": "mentions", "label": "第三方品牌提及报告", "file": "mentions.json", "format": "json", "tags": ["third-party-mentions"], "schemaFile": "mentions.schema.json"}
+    {
+      "key": "authority_plan",
+      "label": "品牌外部曝光计划",
+      "file": "authority_plan.json",
+      "format": "json",
+      "tags": ["authority-plan"],
+      "schemaFile": "authority_plan.schema.json"
+    },
+    {
+      "key": "third_party_mentions",
+      "label": "第三方品牌提及报告",
+      "file": "third_party_mentions.json",
+      "format": "json",
+      "tags": ["third-party-mentions"],
+      "schemaFile": "third_party_mentions.schema.json"
+    }
   ]
 }

@@ -1,8 +1,3 @@
-/**
- * 外贸 GEO 工作台 — 前后端共享领域类型定义
- */
-
-/** 8 交付模块导航 + 连接资料 */
 export type TabKey =
   | 'overview'
   | 'diagnosis'
@@ -27,85 +22,164 @@ export interface ProjectProfile {
   projectName: string;
   brandName: string;
   brandAliases: string[];
+  brandExcludes: string[];
   siteUrl: string;
   siteKey: string;
-  /** CRM chatonline 站点 ID（知识库）；空则回退 siteKey */
   crmSiteId: string;
-  /** GSC 属性，如 sc-domain:example.com 或 https://example.com/ */
   gscProperty: string;
   industry: string;
   targetCountries: string[];
   coreProducts: string[];
   certifications: string[];
   verifiedFacts: string[];
+  forbiddenPhrases: string[];
   competitors: string[];
+  sameAs: string[];
   scheduleHours: number;
   lastScheduledAt: string;
   updatedAt: string;
 }
 
-export interface KbDocumentSummary {
+export interface BrandEntity {
   id: string;
-  title: string;
-  domain?: string;
-  lang?: string;
-  status?: string;
-  chunks_count?: number;
-  updated_at?: number;
+  entityType: string;
+  name: string;
+  aliases: string[];
+  domain: string;
+  description: string;
+  attributes: Record<string, unknown>;
+  sameAs: string[];
+  updatedAt: string;
+}
+
+export interface AtomicFact {
+  id: string;
+  entityId: string;
+  category: string;
+  attribute: string;
+  value: string;
+  unit: string;
+  sourceType: string;
+  sourceRef: string;
+  verifiedAt: string;
+  validUntil: string;
+  status: string;
+  updatedAt: string;
+}
+
+export interface PromptTopic {
+  id: string;
+  name: string;
+  description: string;
+  priority: number;
+  createdAt: string;
 }
 
 export interface TrackingPrompt {
   id: string;
   projectId: string;
+  topicId: string;
   promptText: string;
+  wordingHash: string;
   persona: string;
   stage: string;
+  intentType: string;
   country: string;
+  language: string;
+  isBranded: boolean;
+  aiSearchVolume: number;
+  mappedPageUrl: string;
+  mappedCmsId: string;
   tags: string[];
   enabled: boolean;
-  latestScore: number;
-  latestMentioned: boolean;
+  latestMentionRate: number | null;
+  latestCited: boolean;
   lastCheckedAt: string;
   createdAt: string;
 }
 
-export interface VisibilityRun {
+export interface OwnedPage {
+  url: string;
+  slug: string;
+  title: string;
+  collection: string;
+  cmsEntityId: string;
+  shortAnswer: string;
+  gscClicks: number;
+  gscImpressions: number;
+  gscPosition: number;
+  aiCitedCount: number;
+  auditScore: number | null;
+  syncedAt: string;
+}
+
+export interface RateInterval {
+  rate: number | null;
+  low: number | null;
+  high: number | null;
+  sampleWarning: string;
+}
+
+export interface MonitorRun {
   id: string;
   projectId: string;
   triggerType: string;
   status: string;
-  avgScore: number;
-  mentionRate: number;
-  engines: string[];
-  summary: {
-    promptCount?: number;
-    opportunityCount?: number;
-  };
+  channels: string[];
+  promptCount: number;
+  validSampleCount: number;
+  errorSampleCount: number;
+  mentionRate: number | null;
+  recommendedRate: number | null;
+  citationRate: number | null;
+  estimatedCostUsd: number;
+  actualCostUsd: number;
   createdAt: string;
   completedAt: string;
 }
 
-export interface VisibilityResultItem {
+export interface CitationItem {
+  url: string;
+  domain: string;
+  title: string;
+  sourceType?: string;
+}
+
+export interface CompetitorHit {
+  name: string;
+  domain?: string;
+  verified?: boolean;
+  citedUrls?: string[];
+}
+
+export interface MonitorSample {
   id: string;
   runId: string;
-  projectId: string;
   promptId: string;
   promptText: string;
+  topicId: string;
+  channelType: string;
   engine: string;
+  modelName: string;
   country: string;
+  language: string;
+  status: 'ok' | 'error' | 'no_answer';
+  errorMessage: string;
   mentioned: boolean;
-  recommended?: boolean;
+  recommended: boolean;
+  citedOwnSite: boolean;
+  citedOwnUrls: string[];
   rankPosition: number;
   mentionCount: number;
+  accuracyStatus: string;
+  accuracyNotes: string;
   sentiment: string;
-  score: number;
-  citations: string[];
-  competitorHits: string[];
+  citations: CitationItem[];
+  competitorHits: CompetitorHit[];
+  fanOutQueries: string[];
   answerExcerpt: string;
-  answerFull?: string;
-  accuracyNote?: string;
-  snapshotPath?: string;
-  locale?: string;
+  snapshotPath: string;
+  costUsd: number;
   createdAt: string;
 }
 
@@ -115,53 +189,90 @@ export interface CitationOpportunity {
   country: string;
   persona: string;
   stage: string;
-  currentScore: number;
+  intentType: string;
+  mappedPageUrl: string;
+  ownMentioned: boolean;
+  ownCited: boolean;
   competitorHits: string[];
   sampleCitations: string[];
-  urgency: 'high' | 'medium';
+  urgency: string;
+  recommendedAction: 'refresh_existing_page' | 'create_new_page';
   recommendedContentType: string;
 }
 
-export interface CompetitorBattlecard {
-  name: string;
-  isOwn: boolean;
-  mentions: number;
-  sharePercent: number;
+export interface CitationSourceRow {
+  domain: string;
+  sourceType: string;
+  sampleUrls: string[];
+  citationCount: number;
+  listsOwn: boolean;
+  competitors: string[];
+  notes?: string;
 }
 
-export interface CountryBreakdownItem {
-  country: string;
-  avgScore: number;
-  mentionRate: number;
-  samples: number;
+export interface AuthorityWorkOrder {
+  id: string;
+  channel: string;
+  targetDomain: string;
+  targetUrl: string;
+  title: string;
+  actionBrief: string;
+  priority: number;
+  status: 'pending' | 'submitted' | 'live' | 'verified_cited';
+  liveUrl: string;
+  evidenceNote: string;
+  updatedAt: string;
 }
 
-export interface VisibilityInsights {
+export interface MonitorInsights {
+  runId: string;
+  metrics: {
+    validSamples: number;
+    errorSamples: number;
+    noAnswerSamples: number;
+    mentionRate: RateInterval;
+    recommendedRate: RateInterval;
+    citationRate: RateInterval;
+    citedOwnPageCount: number;
+    citedOwnPages: string[];
+    promptCoverage: number | null;
+    accuracyRate: number | null;
+  };
+  byChannel: Array<{ channelType: string; engine: string; samples: number; mentionRate: number; recommendedRate: number; citationRate: number }>;
+  byTopic: Array<{ topicId: string; topicName: string; samples: number; mentionRate: number; citationRate: number }>;
+  battlecards: Array<{ name: string; isOwn: boolean; mentions: number; verifiedMentions: number; sharePercent: number }>;
   opportunities: CitationOpportunity[];
-  battlecards: CompetitorBattlecard[];
-  countryBreakdown: CountryBreakdownItem[];
+  citationSources: CitationSourceRow[];
 }
 
-export interface AuditDimension {
-  key: string;
-  label: string;
-  score: number;
-  maxScore: number;
-  status: 'pass' | 'warn' | 'fail';
-  finding: string;
+export interface MonitorTrend {
+  runCount: number;
+  series: Array<{ runId: string; createdAt: string; validSamples: number; mentionRate: number; recommendedRate: number; citationRate: number; actualCostUsd: number }>;
+  latest: { runId: string; mentionRate: number; recommendedRate: number; citationRate: number; validSamples: number } | null;
+  wow: { hasPrevious: boolean; mentionRateDelta: number; recommendedRateDelta: number; citationRateDelta: number } | null;
+  weeks: Array<{ weekStart: string; runs: number; samples: number; avgMentionRate: number; avgCitationRate: number }>;
+}
+
+export interface SeoGeoMatrix {
+  gscFetchedAt: string;
+  quadrants: {
+    highRankNoAiCite: Array<{ url: string; title: string; gscPosition: number; gscImpressions: number; cmsEntityId: string; collection: string; action: string }>;
+    aiMentionNoOwnCite: Array<{ promptId: string; promptText: string; action: string }>;
+    doubleBlindSpots: Array<{ promptId: string; promptText: string; competitors: string[]; action: string }>;
+    citedAndPerforming: Array<{ url: string; title: string; aiCitedCount: number; gscClicks: number; action: string }>;
+  };
 }
 
 export interface TechAuditRecord {
   id: string;
-  projectId: string;
   siteUrl: string;
   totalScore: number;
-  dimensions: AuditDimension[];
+  dimensions: Array<{ key: string; label: string; score: number; maxScore: number; status: 'pass' | 'warn' | 'fail'; finding: string }>;
+  pages: Array<{ url: string; statusCode: number; plainWords: number; jsDependent: boolean; schemaTypes: string[]; score: number }>;
+  botMatrix: Array<{ bot: string; role: 'retrieval' | 'training'; allowed: boolean; impact: string }>;
   llmsTxt: string;
   jsonLd: string;
   createdAt: string;
-  artifactMode?: 'artifact' | 'local_only' | string;
-  artifactError?: string;
 }
 
 export interface FaqPair {
@@ -169,280 +280,147 @@ export interface FaqPair {
   answer: string;
 }
 
-export interface QualityGateCheck {
-  key: string;
-  label: string;
-  score: number;
-  maxScore: number;
-  passed: boolean;
-  detail: string;
-}
-
-export interface QualityGateReport {
-  score: number;
-  passed: boolean;
-  checks: QualityGateCheck[];
-  warnings: string[];
-  kbHitCount?: number;
-  kbEvidencePreview?: string;
-  kbError?: string;
-}
-
-export interface AuthorityPlanAction {
-  channel: string;
-  priority: number;
-  action: string;
-  needsHumanConfirm?: boolean;
-}
-
-export interface AuthorityPlan {
-  generatedAt?: string;
-  summary?: string;
-  actions?: AuthorityPlanAction[];
-}
-
-export interface AuthorityMentionRow {
-  source?: string;
-  competitorOrOutlet?: string;
-  mentionCount?: number;
-  note?: string;
-}
-
-export interface AuthorityMentions {
-  generatedAt?: string;
-  brandName?: string;
-  mentions?: AuthorityMentionRow[];
-  errorsFound?: unknown[];
-}
-
-export interface KnowledgeEntityPackSummary {
-  mode: string;
-  factScore?: number;
-  kbDocCount?: number;
-  issues?: Array<{ severity?: string; issue?: string }>;
-  schemaPageCount?: number;
-  nodeCount?: number;
-}
-
 export interface ContentDraft {
   id: string;
-  projectId: string;
+  mode: 'create' | 'refresh';
   promptId: string;
   targetQuery: string;
   contentType: string;
   title: string;
   slug: string;
   cmsCollection: string;
+  targetCmsEntityId: string;
   blufSummary: string;
   bodyMarkdown: string;
   faq: FaqPair[];
   jsonLd: string;
+  factRefs: string[];
   gateScore: number;
-  gateReport: QualityGateReport;
-  status: 'generating' | 'draft' | 'approved' | 'published';
-  bizRunId: string;
+  gateReport: {
+    score?: number;
+    passed?: boolean;
+    checks?: Array<{ key: string; label: string; score: number; maxScore: number; passed: boolean; detail: string }>;
+    warnings?: string[];
+    kbHitCount?: number;
+    kbEvidencePreview?: string;
+    kbError?: string;
+  };
+  status: string;
   cmsEntityId: string;
+  baselineMentionRate: number | null;
   recheckDueAt: string;
   publishedAt: string;
   updatedAt: string;
+}
+
+export interface DeliverableReport {
+  id: string;
+  reportType: string;
+  title: string;
+  summary: string;
+  artifactMode: string;
   createdAt: string;
 }
 
 export interface ModelJob {
   id: string;
-  projectId: string;
   jobKind: string;
+  modelId: string;
   bizRunId: string;
-  status: 'running' | 'completed' | 'failed' | 'cancelled';
+  status: string;
   message: string;
   createdAt: string;
-  updatedAt: string;
-}
-
-export interface SeoQueryRow {
-  query?: string;
-  page?: string;
-  clicks: number;
-  impressions: number;
-  ctr: number;
-  position: number;
-}
-
-export interface SeoVolumeRow {
-  keyword: string;
-  searchVolume: number;
-  competition?: string | number | null;
 }
 
 export interface SeoSnapshot {
-  projectId: string;
   gscProperty: string;
-  queries: SeoQueryRow[];
-  pages: SeoQueryRow[];
-  volumes: SeoVolumeRow[];
+  queries: Array<{ query?: string; clicks: number; impressions: number; ctr: number; position: number }>;
+  pages: Array<{ page?: string; clicks: number; impressions: number; position: number }>;
+  volumes: Array<{ keyword: string; searchVolume: number }>;
   errors: string[];
   fetchedAt: string;
-}
-
-export interface GapPlan {
-  summary?: string;
-  days30?: Array<{
-    priority?: number;
-    title?: string;
-    query?: string;
-    action?: string;
-    contentType?: string;
-  }>;
-  days60?: Array<{ priority?: number; query?: string; action?: string }>;
-  competitors?: unknown[];
-}
-
-export interface MonitorEngineTrend {
-  engine: string;
-  latestMentionRate: number | null;
-  delta: number;
-  points: Array<{
-    runId: string;
-    createdAt: string;
-    mentionRate: number | null;
-    samples: number;
-  }>;
-}
-
-export interface MonitorTrend {
-  generatedAt: string;
-  runCount: number;
-  latest: {
-    runId: string;
-    createdAt: string;
-    mentionRate: number;
-    recommendedRate: number;
-    avgScore: number;
-    sampleCount: number;
-    byEngine: Array<{
-      engine: string;
-      samples: number;
-      mentions: number;
-      recommended: number;
-      mentionRate: number;
-      recommendedRate: number;
-    }>;
-  } | null;
-  wow: {
-    mentionRateDelta: number;
-    recommendedRateDelta: number;
-    avgScoreDelta: number;
-    sampleCountDelta: number;
-    hasPrevious: boolean;
-  } | null;
-  weekOverWeek: {
-    weekStart: string;
-    avgMentionRate: number;
-    avgRecommendedRate: number;
-    mentionRateDelta: number;
-    recommendedRateDelta: number;
-    hasPreviousWeek: boolean;
-  } | null;
-  engineTrends: MonitorEngineTrend[];
-  weeks?: Array<{
-    weekStart: string;
-    runs: number;
-    samples: number;
-    avgMentionRate: number;
-    avgRecommendedRate: number;
-  }>;
-}
-
-export interface MonthlyMonitorReport {
-  generatedAt?: string;
-  brandName?: string;
-  summary?: string;
-  metrics?: Record<string, number>;
-  wow?: MonitorTrend['wow'];
-  weekOverWeek?: MonitorTrend['weekOverWeek'];
-  engineTrends?: MonitorEngineTrend[];
-  wins?: string[];
-  gaps?: Array<{
-    query?: string;
-    urgency?: string;
-    action?: string;
-    recommendedContentType?: string;
-  }>;
-  nextTasks?: Array<{ agent?: string; title?: string; priority?: number }>;
-}
-
-export type AgentLaunchKind =
-  | 'research_seed'
-  | 'knowledge_entity'
-  | 'authority_scout'
-  | 'diagnosis_pack'
-  | 'gap_plan'
-  | 'visibility'
-  | 'tech_audit'
-  | 'content'
-  | 'monthly_report';
-
-export interface AgentLaunchRequest {
-  kind: AgentLaunchKind;
-  targetQuery?: string;
-  contentType?: string;
-  promptId?: string;
 }
 
 export interface WorkspaceSnapshot {
   projectId: string;
   profile: ProjectProfile;
+  entities: BrandEntity[];
+  atomicFacts: AtomicFact[];
+  topics: PromptTopic[];
   prompts: TrackingPrompt[];
-  runs: VisibilityRun[];
-  latestResults: VisibilityResultItem[];
-  insights: VisibilityInsights;
+  ownedPages: OwnedPage[];
+  runs: MonitorRun[];
+  latestSamples: MonitorSample[];
+  insights: MonitorInsights;
+  monitorTrend: MonitorTrend;
+  seoGeoMatrix: SeoGeoMatrix;
+  citationSources: CitationSourceRow[];
+  workOrders: AuthorityWorkOrder[];
   latestAudit: TechAuditRecord | null;
   drafts: ContentDraft[];
   jobs: ModelJob[];
-  seo?: SeoSnapshot;
-  monitorTrend?: MonitorTrend | null;
-}
-
-export interface ProbeEndpointInfo {
-  source: string;
-  engineLabel: string;
-  model: string;
-}
-
-export interface DeployBridgeContext {
-  cms: { loggedIn: boolean; origin?: string | null; sites?: unknown[] };
-  crm: { loggedIn: boolean; origin?: string | null };
-  cf: { authorized: boolean; accountId?: string | null; zones?: unknown[] };
-  sitesDir?: string;
-  workRoot?: string;
-  systemRoot?: string;
-}
-
-export interface KeywordPoolSummary {
-  found: boolean;
-  preview?: string;
-  lineCount?: number;
-  artifactId?: string;
-  seeds?: string[];
+  seo: SeoSnapshot;
+  reports: DeliverableReport[];
 }
 
 export interface BootstrapResponse {
   ok: boolean;
-  bridge: {
-    connected: boolean;
-    error: string;
-    toolIds?: string[];
-  };
-  /** Deploy /v1/context 摘要：CMS/CRM/CF 真实登录与授权态 */
-  context?: DeployBridgeContext & {
-    capabilities?: Record<string, boolean> | null;
-    bizModels?: Array<{ id: string; name: string }>;
-    project?: { id: string; displayName?: string | null; siteKey?: string } | null;
-  };
-  /** 当前项目关键词池工件摘要（来自 Deploy 工件池 tag=keyword-pool） */
-  keywordPool?: KeywordPoolSummary;
+  bridge: { connected: boolean; error: string; toolIds: string[] };
+  keywordPool?: { found: boolean; preview: string; lineCount: number; artifactId: string };
   projects: ProjectSummary[];
-  probeEndpoints: ProbeEndpointInfo[];
+  probeEndpoints: Array<{ source: string; engineLabel: string; model: string; grounded: boolean }>;
   cmsCollections: string[];
   workspace: WorkspaceSnapshot | null;
+}
+
+export interface CostEstimateResult {
+  promptCount: number;
+  repeats: number;
+  channels: string[];
+  breakdown: Array<{ channel: string; calls: number; unitUsd: number; subtotalUsd: number; isScraper: boolean }>;
+  estimatedCostUsd: number;
+  balanceUsd: number | null;
+  balanceError: string;
+  sufficientBalance: boolean | null;
+}
+
+export interface PromptResearchResult {
+  seeds: string[];
+  country: string;
+  platform: string;
+  provenanceNote: string;
+  candidates: Array<{
+    promptText: string;
+    seed: string;
+    source: string;
+    intentType: string;
+    intentLabel: string;
+    stage: string;
+    country: string;
+    aiSearchVolume: number;
+    ownDomainCited: boolean;
+    sources: CitationItem[];
+  }>;
+  topCitedDomains: Array<{ domain: string; count: number; isOwn: boolean }>;
+  errors: string[];
+}
+
+export interface PromptExploreResult {
+  promptText: string;
+  country: string;
+  exploredAt: string;
+  results: Array<{
+    channel: string;
+    engine: string;
+    channelType: string;
+    status: string;
+    errorMessage?: string;
+    answer: string;
+    citations: CitationItem[];
+    fanOutQueries: string[];
+    mentioned?: boolean;
+    recommended?: boolean;
+    citedOwnSite?: boolean;
+    costUsd: number;
+  }>;
 }

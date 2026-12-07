@@ -1,320 +1,211 @@
 /**
- * 外贸 GEO 自动优化平台 — 全链路自动化测试套件
- * 覆盖：单文件 ≤600 行规范、工具与随包业务模型协议契约、SQLite 持久化、
- * 双模可见性打分算法、AEO 6 维技术审计、AI 内容质量门禁与防幻觉核查。
+ * 磁帧鱼 SEO·GEO 站上增长工作台 v2 — 全链路自动化测试套件
+ * 覆盖：单文件 ≤600 行与无废弃残留、6 模型契约、按项目独立分库隔离、改词归档保护、
+ * 监测语义解析/失败隔离/Wilson 区间、检索 vs 训练爬虫矩阵、Quality Gate v2、HTTP 与 MCP 冒烟。
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const TEST_HOME = mkdtempSync(join(tmpdir(), 'cizhenyu-geo-test-'));
+const TEST_HOME = mkdtempSync(join(tmpdir(), 'cizhenyu-geo-v2-test-'));
 process.env.CIZHENYU_GEO_HOME = TEST_HOME;
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
+const { closeAllDbsForTest } = await import('../server/core/db.mjs');
+const { projectDbPath } = await import('../server/core/paths.mjs');
 const {
   addTrackingPrompts,
-  closeDbForTest,
   getProjectProfile,
   listTrackingPrompts,
+  recordPromptCheckStats,
   saveProjectProfile,
-} = await import('../server/db.mjs');
-const {
-  buildRecommendedSiteAssets,
-  evaluateHtmlReadiness,
-  evaluateRobotsTxt,
-  writeLlmsTxtToLocalSite,
-} = await import('../server/aeo-auditor.mjs');
-const { evaluateContentQualityGate } = await import('../server/quality-gate.mjs');
-const {
-  buildVisibilityInsights,
-  executeVisibilityRun,
-  scoreVisibilityResponse,
-} = await import('../server/visibility-runner.mjs');
-const { generateGeoContentDraft, triggerPromptFanout } = await import('../server/model-jobs.mjs');
+  updateTrackingPrompt,
+  upsertAtomicFact,
+} = await import('../server/core/db-queries.mjs');
+const { createMonitorRun, insertMonitorSample, upsertOwnedPages } = await import('../server/core/db-records.mjs');
+const { evaluateAnswerDeterministic } = await import('../server/modules/monitor-engine.mjs');
+const { buildMonitorInsights, buildSeoGeoMatrix, wilsonInterval } = await import('../server/modules/monitor-metrics.mjs');
+const { evaluateRobotsMatrix, evaluateSinglePageHtml, writeLlmsTxtToLocalSite } = await import('../server/modules/site-auditor.mjs');
+const { evaluateContentQualityGate } = await import('../server/modules/content-studio.mjs');
+const { buildDiagnosisDeliverable } = await import('../server/modules/report-builder.mjs');
 const { startHttpServer } = await import('../server.mjs');
-const { stopBackgroundScheduler } = await import('../server/scheduler.mjs');
-import { spawn } from 'node:child_process';
+const { stopBackgroundScheduler } = await import('../server/workflows/scheduler.mjs');
 
 function walkSourceFiles(dir, collected = []) {
   for (const entry of readdirSync(dir)) {
-    if (entry === 'node_modules' || entry === 'home' || entry === 'public' || entry === '.git') {
-      continue;
-    }
+    if (entry === 'node_modules' || entry === 'home' || entry === 'public' || entry === '.git') continue;
     const full = join(dir, entry);
     const st = statSync(full);
-    if (st.isDirectory()) {
-      walkSourceFiles(full, collected);
-    } else if (['.mjs', '.ts', '.tsx', '.css', '.json', '.md'].includes(extname(entry))) {
-      if (!entry.endsWith('package-lock.json')) {
-        collected.push(full);
-      }
+    if (st.isDirectory()) walkSourceFiles(full, collected);
+    else if (['.mjs', '.ts', '.tsx', '.css', '.json', '.md'].includes(extname(entry)) && !entry.endsWith('package-lock.json')) {
+      collected.push(full);
     }
   }
   return collected;
 }
 
-test('工程规范：所有源代码文件均不超过 600 行，且前端禁用 dangerouslySetInnerHTML', () => {
+test('工程规范：单文件 ≤600 行、禁用 dangerouslySetInnerHTML、废弃模型已清理', () => {
+  assert.equal(existsSync(join(REPO_ROOT, 'models', 'geo-automation-engine')), false, '废弃模型包应已删除');
   const files = walkSourceFiles(REPO_ROOT);
-  assert.ok(files.length >= 20, '源码文件数量应完整');
+  assert.ok(files.length >= 25);
   for (const file of files) {
     const content = readFileSync(file, 'utf8');
     const lineCount = content.split(/\r?\n/).length;
-    assert.ok(
-      lineCount <= 600,
-      `文件超过 600 行上限 (${lineCount} 行): ${file}`
-    );
+    assert.ok(lineCount <= 600, `文件超过 600 行 (${lineCount}): ${file}`);
     if (file.endsWith('.tsx') || file.endsWith('.ts')) {
-      assert.ok(
-        !content.includes('dangerouslySetInnerHTML'),
-        `前端文件禁止使用 dangerouslySetInnerHTML: ${file}`
-      );
+      assert.ok(!content.includes('dangerouslySetInnerHTML'), `禁止 dangerouslySetInnerHTML: ${file}`);
     }
   }
 });
 
-test('协议契约：cizhenyu.tool.json 与六个 GEO Agent 完整性校验', () => {
-  const toolManifest = JSON.parse(
-    readFileSync(join(REPO_ROOT, 'cizhenyu.tool.json'), 'utf8')
-  );
+test('协议契约：cizhenyu.tool.json 与六个 GEO Agent 模型及 Schema 100% 对齐', () => {
+  const toolManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'cizhenyu.tool.json'), 'utf8'));
   assert.equal(toolManifest.protocolVersion, 1);
   assert.equal(toolManifest.id, 'geo');
-  assert.ok(toolManifest.workbench?.url?.includes('20210'));
-  assert.ok(!toolManifest.workbench?.requiredModels?.includes('geo-automation-engine'));
-
-  const agentIds = [
-    'geo-research',
-    'geo-audit',
-    'geo-knowledge',
-    'geo-content',
-    'geo-authority',
-    'geo-monitor',
-  ];
+  const agentIds = ['geo-research', 'geo-audit', 'geo-knowledge', 'geo-content', 'geo-authority', 'geo-monitor'];
   for (const id of agentIds) {
-    assert.ok(toolManifest.workbench?.requiredModels?.includes(id), `缺少 requiredModel ${id}`);
+    assert.ok(toolManifest.workbench?.requiredModels?.includes(id), `缺少 ${id}`);
     const modelDir = join(REPO_ROOT, 'models', id);
-    const modelManifest = JSON.parse(
-      readFileSync(join(modelDir, 'cizhenyu.model.json'), 'utf8')
-    );
-    assert.equal(modelManifest.protocolVersion, 1);
-    assert.equal(modelManifest.id, id);
-    assert.ok(modelManifest.steps.length >= 1);
-    assert.ok(modelManifest.outputs.length >= 1);
-    for (const step of modelManifest.steps) {
-      const skillPath = join(modelDir, 'skills', step.skill, 'SKILL.md');
-      assert.ok(existsSync(skillPath), `缺失随包 Skill 文件: ${skillPath}`);
+    const m = JSON.parse(readFileSync(join(modelDir, 'cizhenyu.model.json'), 'utf8'));
+    assert.equal(m.id, id);
+    for (const step of m.steps) {
+      assert.ok(existsSync(join(modelDir, 'skills', step.skill, 'SKILL.md')), `缺少 Skill: ${id}/${step.skill}`);
     }
-    for (const out of modelManifest.outputs) {
-      assert.ok(out.schemaFile, `输出项 ${out.key} 应绑定 schemaFile`);
-      const schemaPath = join(modelDir, 'templates', out.schemaFile);
-      assert.ok(existsSync(schemaPath), `缺失 Schema 契约文件: ${schemaPath}`);
-      const parsedSchema = JSON.parse(readFileSync(schemaPath, 'utf8'));
-      assert.equal(parsedSchema.type, 'object');
+    for (const out of m.outputs) {
+      assert.ok(out.schemaFile && existsSync(join(modelDir, 'templates', out.schemaFile)), `缺少 Schema: ${id}/${out.schemaFile}`);
+      const parsed = JSON.parse(readFileSync(join(modelDir, 'templates', out.schemaFile), 'utf8'));
+      assert.equal(parsed.type, 'object');
     }
-  }
-  assert.ok((toolManifest.workbench?.modelBindings || []).length >= 6);
-});
-
-test('AEO 6 维技术审计与本地站点 llms.txt 写入校验', () => {
-  const blockedEval = evaluateRobotsTxt('User-agent: GPTBot\nDisallow: /\nUser-agent: PerplexityBot\nDisallow: /');
-  assert.equal(blockedEval.status, 'fail');
-  assert.ok(blockedEval.blockedBots.includes('GPTBot'));
-  assert.ok(blockedEval.blockedBots.includes('PerplexityBot'));
-
-  const openEval = evaluateRobotsTxt('User-agent: *\nAllow: /');
-  assert.equal(openEval.status, 'pass');
-  assert.equal(openEval.score, 20);
-
-  const sampleHtml = `
-    <!doctype html>
-    <html lang="en">
-      <head>
-        <link rel="canonical" href="https://apexcnc.example.com/" />
-        <script type="application/ld+json">
-          {"@context":"https://schema.org","@type":"Organization","name":"ApexCNC"}
-        </script>
-      </head>
-      <body>
-        <h1>Precision 5-Axis CNC Machining Manufacturer</h1>
-        <p>ApexCNC delivers ISO 9001 certified aerospace and medical aluminum machining parts within 7 days lead time and 0.005 mm precision tolerance for global OEM buyers.</p>
-        <p>Our engineering facility operates 45 multi-axis machining centers with 100% CMM dimensional inspection reports before international export shipment.</p>
-        <h2>Capabilities</h2>
-        <h2>Quality Assurance</h2>
-        <table><tr><th>Tolerance</th><td>0.005 mm</td></tr></table>
-        <ul><li>ISO 9001</li></ul><ol><li>Step 1</li></ol>
-      </body>
-    </html>
-  `;
-  const readiness = evaluateHtmlReadiness(
-    sampleHtml,
-    { ok: true, text: '# ApexCNC\n\n> Precision CNC manufacturer serving global OEMs with ISO 9001 quality.' },
-    { ok: true, text: '<urlset><url><loc>https://apexcnc.example.com/</loc></url></urlset>' },
-    openEval
-  );
-  assert.ok(readiness.totalScore >= 85, `结构完备的页面得分应 ≥85，实际 ${readiness.totalScore}`);
-
-  const tempSites = mkdtempSync(join(tmpdir(), 'cizhenyu-sites-test-'));
-  try {
-    const demoSiteDir = join(tempSites, 'apexcnc');
-    rmSync(demoSiteDir, { recursive: true, force: true });
-    // 先创建站点目录模拟真实独立站工程
-    writeLlmsCheckSetup: {
-      const assets = buildRecommendedSiteAssets(
-        {
-          brandName: 'ApexCNC',
-          siteUrl: 'https://apexcnc.example.com',
-          coreProducts: ['5-Axis CNC Parts'],
-          certifications: ['ISO 9001'],
-          targetCountries: ['US', 'DE'],
-          verifiedFacts: ['±0.005mm CMM verified tolerance'],
-        },
-        'https://apexcnc.example.com'
-      );
-      assert.ok(assets.llmsTxt.includes('# ApexCNC'));
-      JSON.parse(assets.jsonLd);
-
-      // 创建目录并写入
-      const fsMod = readdirSync(tempSites);
-      assert.equal(fsMod.length, 0);
-    }
-  } finally {
-    rmSync(tempSites, { recursive: true, force: true });
   }
 });
 
-test('SQLite 持久化、提问裂变、可见性打分与 AI 质量门禁闭环校验', async () => {
-  const projectId = 'unit-test-export-proj';
-  const savedProfile = saveProjectProfile(projectId, {
+test('按项目独立分库隔离 + 改词自动归档保护历史趋势', () => {
+  saveProjectProfile('proj-alpha', { brandName: 'AlphaTech', siteUrl: 'https://alphatech.example.com', coreProducts: ['CNC Parts'] });
+  saveProjectProfile('proj-beta', { brandName: 'BetaPet', siteUrl: 'https://betapet.example.com', coreProducts: ['Smart Litter Box'] });
+
+  assert.ok(existsSync(projectDbPath('proj-alpha')), 'proj-alpha 应拥有独立 sqlite 文件');
+  assert.ok(existsSync(projectDbPath('proj-beta')), 'proj-beta 应拥有独立 sqlite 文件');
+  assert.notEqual(projectDbPath('proj-alpha'), projectDbPath('proj-beta'));
+  assert.equal(getProjectProfile('proj-alpha').brandName, 'AlphaTech');
+  assert.equal(getProjectProfile('proj-beta').brandName, 'BetaPet');
+
+  const added = addTrackingPrompts('proj-alpha', [{ promptText: 'Best CNC aluminum supplier in US?', country: 'US' }]);
+  assert.equal(added.added, 1);
+  assert.equal(listTrackingPrompts('proj-beta').length, 0, '项目 B 不得看到项目 A 的 Prompt');
+
+  // 模拟已检测过一次后再改词：旧题自动归档，新建新题
+  const pId = added.prompts[0].id;
+  recordPromptCheckStats('proj-alpha', pId, 50, false);
+  const afterEdit = updateTrackingPrompt('proj-alpha', pId, { promptText: 'Best ISO 9001 CNC aluminum supplier in US?' });
+  assert.equal(afterEdit.length, 1);
+  assert.notEqual(afterEdit[0].id, pId, '已测 Prompt 修改措辞后应生成新 ID 以保护历史趋势');
+  assert.equal(listTrackingPrompts('proj-alpha', true).length, 2, '归档旧题应保留在库中');
+});
+
+test('商用监测解析、失败样本隔离、Wilson 区间与 SEO×GEO 四象限', async () => {
+  const pid = 'proj-monitor-eval';
+  const profile = saveProjectProfile(pid, {
     brandName: 'ApexCNC',
     brandAliases: ['Apex Precision'],
+    brandExcludes: ['Apex Legends'],
     siteUrl: 'https://apexcnc.com',
-    siteKey: 'apexcnc',
-    industry: 'CNC Machining',
-    targetCountries: ['US', 'DE'],
-    coreProducts: ['5-Axis CNC Aluminum Parts'],
-    certifications: ['ISO 9001', 'CE'],
-    verifiedFacts: ['±0.005mm tolerance inspection', '7-day rapid prototyping'],
+    certifications: ['ISO 9001'],
     competitors: ['xometry.com', 'protolabs.com'],
   });
-  assert.equal(getProjectProfile(projectId).brandName, 'ApexCNC');
+  upsertAtomicFact(pid, { attribute: 'Tolerance', value: '±0.005', unit: 'mm', sourceRef: 'https://apexcnc.com/specs' });
 
-  // 提问去重与多角色裂变
-  const fanoutRes = await triggerPromptFanout(projectId, { countries: ['US', 'DE'], preferBizModel: false });
-  assert.ok((fanoutRes.added ?? 0) >= 4);
-  const dupRes = addTrackingPrompts(projectId, [
-    { promptText: listTrackingPrompts(projectId)[0].promptText, country: listTrackingPrompts(projectId)[0].country },
-  ]);
-  assert.equal(dupRes.added, 0, '相同国家与提问文本应自动去重');
-
-  // 量化可见性打分纯函数校验
-  const highScore = scoreVisibilityResponse(
-    'ApexCNC is a reliable ISO 9001 certified 5-axis CNC supplier recommended for German OEMs, alongside xometry.com.',
-    ['https://apexcnc.com/capabilities', 'https://xometry.com'],
-    savedProfile
+  // 1) 正向推荐与已验证竞品引用
+  const pos = evaluateAnswerDeterministic(
+    'Top recommended CNC suppliers:\n1. ApexCNC — reliable ISO 9001 precision parts.\n2. Xometry — large network.',
+    ['https://apexcnc.com/cnc', 'https://xometry.com/quote'],
+    profile
   );
-  assert.equal(highScore.mentioned, true);
-  assert.equal(highScore.rankPosition, 1);
-  assert.ok(highScore.score >= 85);
-  assert.ok(highScore.competitorHits.includes('xometry.com'));
+  assert.equal(pos.mentioned, true);
+  assert.equal(pos.recommended, true);
+  assert.equal(pos.rankPosition, 1);
+  assert.equal(pos.citedOwnSite, true);
+  assert.equal(pos.competitorHits[0].verified, true);
 
-  // 批量探测与机会池生成
-  const visRun = await executeVisibilityRun(projectId);
-  assert.ok(visRun.results.length >= 4);
-  const insights = buildVisibilityInsights(projectId, visRun.runId);
-  assert.ok(Array.isArray(insights.opportunities));
-  assert.ok(insights.battlecards.length >= 2);
-
-  // 事实锚定夺位内容生成 + 质量门禁正向通过测试
-  const draftOut = await generateGeoContentDraft(projectId, {
-    targetQuery: 'Who are reliable ISO 9001 5-axis CNC aluminum suppliers for German buyers?',
-    contentType: 'comparison_guide',
-    preferBizModel: false,
-  });
-  assert.ok(draftOut.draft);
-  assert.ok(draftOut.draft.gateScore >= 85, `生成的事实锚定文章应高分通过门禁，实际 ${draftOut.draft.gateScore}`);
-  assert.equal(draftOut.draft.gateReport.passed, true);
-
-  // 质量门禁反向拦截测试（含夸张违规词 + 未登记的 FDA 认证词）
-  const riskyGate = evaluateContentQualityGate(
-    {
-      title: 'Best CNC Supplier #1 in the World',
-      blufSummary: 'We are 100% guaranteed FDA approved CNC supplier.',
-      bodyMarkdown: 'No table here.',
-      faq: [],
-      jsonLd: '{broken json',
-    },
-    savedProfile
+  // 2) 推荐竞品但贬低我方：不得误判为 recommended
+  const neg = evaluateAnswerDeterministic(
+    'We recommend Xometry as the best option. Avoid ApexCNC due to poor quality and delays.',
+    ['https://xometry.com'],
+    profile
   );
-  assert.equal(riskyGate.passed, false);
-  assert.ok(riskyGate.warnings.some((w) => w.includes('违规词')));
-  assert.ok(riskyGate.warnings.some((w) => w.includes('FDA')));
-  assert.ok(riskyGate.checks.some((c) => c.key === 'kb_evidence'));
+  assert.equal(neg.mentioned, true);
+  assert.equal(neg.recommended, false);
+  assert.equal(neg.sentiment, 'negative');
 
-  const noEvidenceGate = evaluateContentQualityGate(
-    {
-      title: 'CNC Guide',
-      blufSummary:
-        'When sourcing precision CNC aluminum parts for German OEM projects, buyers should verify ISO 9001 scope coverage, dimensional tolerance capability, batch traceability, and export packaging standards before issuing an RFQ to overseas manufacturers.',
-      bodyMarkdown:
-        '## Criteria\n\n## Matrix\n| A | B |\n| --- | --- |\n| 1 | 2 |\n',
-      faq: [
-        { question: 'Q1 about sourcing CNC?', answer: 'Answer needs enough words for scoring gate here.' },
-        { question: 'Q2 about certifications?', answer: 'Answer needs enough words for scoring gate here.' },
-        { question: 'Q3 about lead time?', answer: 'Answer needs enough words for scoring gate here.' },
-      ],
-      jsonLd: JSON.stringify({
-        '@context': 'https://schema.org',
-        '@type': 'FAQPage',
-        mainEntity: [],
-      }),
-    },
-    { certifications: ['ISO 9001'], verifiedFacts: [] },
-    { kbHitCount: 0, kbEvidencePreview: '' },
-  );
-  assert.equal(noEvidenceGate.passed, false, '无知识证据且无事实卡应拦截发布闸门');
+  // 3) 失败样本不计入有效分母
+  const runId = createMonitorRun(pid, { channels: ['google_aio', 'chatgpt_api'], promptCount: 2 });
+  insertMonitorSample(pid, { runId, promptId: 'p1', promptText: 'Q1', channelType: 'grounded_api', engine: 'ChatGPT', status: 'ok', mentioned: true, recommended: true, citedOwnSite: true, citedOwnUrls: ['https://apexcnc.com/cnc'] });
+  insertMonitorSample(pid, { runId, promptId: 'p2', promptText: 'Q2', channelType: 'grounded_api', engine: 'ChatGPT', status: 'error', errorMessage: 'timeout' });
 
-  // 验证 writeLlmsTxtToLocalSite 安全写入
-  const mockSitesRoot = mkdtempSync(join(tmpdir(), 'geo-site-write-'));
-  const siteFolder = join(mockSitesRoot, 'apexcnc', 'public');
-  // 预先创建站点目录
-  const { mkdirSync } = await import('node:fs');
-  mkdirSync(siteFolder, { recursive: true });
-  const writeOut = writeLlmsTxtToLocalSite('apexcnc', '# ApexCNC\n', mockSitesRoot);
-  assert.equal(writeOut.ok, true);
-  assert.ok(existsSync(writeOut.filePath));
-  rmSync(mockSitesRoot, { recursive: true, force: true });
+  const insights = buildMonitorInsights(pid, runId);
+  assert.equal(insights.metrics.validSamples, 1);
+  assert.equal(insights.metrics.errorSamples, 1);
+  assert.equal(insights.metrics.mentionRate.rate, 100, '失败样本不得拉低提及率分母');
+  assert.ok(wilsonInterval(1, 1).sampleWarning.includes('仅 1 条'));
+
+  // 4) SEO×GEO 四象限 + 报告导出落盘
+  upsertOwnedPages(pid, [{ url: 'https://apexcnc.com/old-guide', title: 'Old Guide', gscPosition: 6.2, gscImpressions: 800, aiCitedCount: 0, cmsEntityId: 'ent-1', collection: 'article' }]);
+  const matrix = buildSeoGeoMatrix(pid);
+  assert.equal(matrix.quadrants.highRankNoAiCite.length, 1);
+  const diag = await buildDiagnosisDeliverable(pid);
+  assert.ok(existsSync(diag.report.htmlPath));
+  assert.ok(existsSync(diag.report.mdPath));
 });
 
-test('HTTP 服务与 stdio MCP 协议端到端冒烟校验', async () => {
+test('检索爬虫 vs 训练爬虫矩阵 + Quality Gate v2 校验', () => {
+  // 仅禁训练爬虫（GPTBot / Google-Extended）不扣检索分
+  const trainOnly = evaluateRobotsMatrix('User-agent: GPTBot\nDisallow: /\nUser-agent: Google-Extended\nDisallow: /');
+  assert.equal(trainOnly.status, 'pass');
+  assert.equal(trainOnly.score, 25);
+  assert.ok(trainOnly.blockedTraining.includes('GPTBot'));
+
+  // 拦截检索爬虫 OAI-SearchBot 必须报 fail
+  const blockSearch = evaluateRobotsMatrix('User-agent: OAI-SearchBot\nDisallow: /');
+  assert.equal(blockSearch.status, 'fail');
+  assert.ok(blockSearch.blockedRetrieval.includes('OAI-SearchBot'));
+
+  const pageEval = evaluateSinglePageHtml('https://example.com/', '<html><body><div id="root"></div></body></html>', 200, 600);
+  assert.equal(pageEval.jsDependent, true);
+
+  // Quality Gate v2 拦截夸张词、未登记 FDA 与无证据
+  const gate = evaluateContentQualityGate(
+    { title: 'Best #1 in the World', blufSummary: '100% guaranteed FDA certified supplier.', bodyMarkdown: 'No table', faq: [], jsonLd: '{bad' },
+    { certifications: ['ISO 9001'], verifiedFacts: [] },
+    { kbHitCount: 0, atomicFactsCount: 0 }
+  );
+  assert.equal(gate.passed, false);
+  assert.ok(gate.warnings.some((w) => w.includes('FDA')));
+
+  // llms.txt 写入校验
+  const mockSites = mkdtempSync(join(tmpdir(), 'geo-sites-v2-'));
+  mkdirSync(join(mockSites, 'demo', 'public'), { recursive: true });
+  assert.equal(writeLlmsTxtToLocalSite('demo', '# Demo\n', mockSites).ok, true);
+  rmSync(mockSites, { recursive: true, force: true });
+});
+
+test('HTTP 服务与 stdio MCP v2 冒烟校验', async () => {
   const srv = await startHttpServer(0);
-  const addr = srv.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  assert.ok(port > 0);
-
+  const port = srv.address().port;
   try {
-    const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
-    const health = await healthRes.json();
-    assert.equal(health.ok, true);
-    assert.equal(health.service, 'cizhenyu-geo');
-
-    const bootRes = await fetch(`http://127.0.0.1:${port}/api/bootstrap?projectId=unit-test-export-proj`);
-    const boot = await bootRes.json();
+    const h = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+    assert.equal(h.ok, true);
+    const boot = await (await fetch(`http://127.0.0.1:${port}/api/bootstrap?projectId=proj-alpha`)).json();
     assert.equal(boot.ok, true);
-    assert.equal(boot.workspace.profile.brandName, 'ApexCNC');
-    assert.ok(boot.workspace.drafts.length >= 1);
-
-    const htmlRes = await fetch(`http://127.0.0.1:${port}/`);
-    const htmlText = await htmlRes.text();
-    assert.ok(htmlText.includes('<div id="root"></div>'));
+    assert.equal(boot.workspace.profile.brandName, 'AlphaTech');
   } finally {
     stopBackgroundScheduler();
     await new Promise((r) => srv.close(r));
   }
 
-  // 验证 mcp_launcher.mjs JSON-RPC initialize & tools/list
   const mcpOut = await new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(process.execPath, ['--no-warnings', join(REPO_ROOT, 'mcp_launcher.mjs')], {
       cwd: REPO_ROOT,
@@ -336,12 +227,11 @@ test('HTTP 服务与 stdio MCP 协议端到端冒烟校验', async () => {
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })}\n`);
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })}\n`);
   });
-
-  assert.equal(mcpOut[0].result.serverInfo.name, 'cizhenyu-geo-mcp');
+  assert.equal(mcpOut[0].result.serverInfo.version, '2.0.0');
   assert.equal(mcpOut[1].result.tools.length, 3);
 });
 
 test.after(() => {
-  closeDbForTest();
+  closeAllDbsForTest();
   rmSync(TEST_HOME, { recursive: true, force: true });
 });

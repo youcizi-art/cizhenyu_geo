@@ -1,400 +1,187 @@
-/**
- * GEO 工作台前端 API 请求层（纯数据通信，不含 UI 状态）
- */
 import type {
+  AtomicFact,
+  AuthorityWorkOrder,
   BootstrapResponse,
+  BrandEntity,
   ContentDraft,
+  CostEstimateResult,
   ProjectProfile,
-  TechAuditRecord,
+  PromptExploreResult,
+  PromptResearchResult,
   TrackingPrompt,
-  WorkspaceSnapshot,
 } from '../types/geo';
 
-async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    ...options,
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   if (!res.ok || data?.ok === false) {
     throw new Error(data?.error || `请求失败 (${res.status})`);
   }
   return data as T;
 }
 
-/**
- * 拉取工作台全量初始化上下文与指定项目快照
- */
-export function fetchBootstrap(projectId?: string): Promise<BootstrapResponse> {
-  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
-  return requestJson<BootstrapResponse>(`/api/bootstrap${query}`);
+function post<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 }
 
-/**
- * 调用后端在系统默认浏览器安全打开外部参考链接
- */
-export function openExternalUrl(url: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/open-url', {
-    method: 'POST',
-    body: JSON.stringify({ url }),
-  });
-}
+export const geoApi = {
+  bootstrap(projectId = '') {
+    const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return request<BootstrapResponse>(`/api/bootstrap${qs}`);
+  },
+  openUrl(url: string) {
+    return post<{ ok: boolean }>('/api/open-url', { url });
+  },
+  reportExportUrl(projectId: string, reportId: string, format: 'html' | 'md' = 'html') {
+    return `/api/reports/export?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(reportId)}&format=${format}`;
+  },
 
-export function saveProfileApi(
-  projectId: string,
-  profile: Partial<ProjectProfile>
-): Promise<{ ok: boolean; profile: ProjectProfile }> {
-  return requestJson('/api/profile/save', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, profile }),
-  });
-}
+  // 品牌资料、实体与原子事实
+  saveProfile(projectId: string, profile: Partial<ProjectProfile>) {
+    return post<{ profile: ProjectProfile }>('/api/profile/save', { projectId, profile });
+  },
+  syncArtifacts(projectId: string) {
+    return post<{ syncedCount: number; message: string }>('/api/profile/sync-artifacts', { projectId });
+  },
+  publishTruthArtifact(projectId: string) {
+    return post<{ ok: boolean }>('/api/profile/publish-artifact', { projectId });
+  },
+  upsertEntity(projectId: string, entity: Partial<BrandEntity>) {
+    return post<{ entities: BrandEntity[] }>('/api/entities/upsert', { projectId, entity });
+  },
+  deleteEntity(projectId: string, id: string) {
+    return post<{ ok: boolean }>('/api/entities/delete', { projectId, id });
+  },
+  upsertFact(projectId: string, fact: Partial<AtomicFact>) {
+    return post<{ atomicFacts: AtomicFact[] }>('/api/facts/upsert', { projectId, fact });
+  },
+  deleteFact(projectId: string, id: string) {
+    return post<{ ok: boolean }>('/api/facts/delete', { projectId, id });
+  },
+  buildKnowledgePack(projectId: string) {
+    return post<{ mode: string; factCheck: { score: number; issues: Array<{ severity: string; source: string; issue: string }> } }>(
+      '/api/knowledge/entity-pack',
+      { projectId }
+    );
+  },
 
-export function syncProfileFromArtifactsApi(
-  projectId: string
-): Promise<{ ok: boolean; syncedCount: number; importedPrompts: number; profile: ProjectProfile; message: string }> {
-  return requestJson('/api/profile/sync-artifacts', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
+  // 专题、问题研究、Explorer 与页面映射
+  upsertTopic(projectId: string, topic: { id?: string; name: string; description?: string; priority?: number }) {
+    return post<{ id: string }>('/api/topics/upsert', { projectId, topic });
+  },
+  addPrompts(projectId: string, items: Array<Partial<TrackingPrompt>>) {
+    return post<{ added: number }>('/api/prompts/add', { projectId, items });
+  },
+  updatePrompt(projectId: string, id: string, patch: Partial<TrackingPrompt>) {
+    return post<{ prompts: TrackingPrompt[] }>('/api/prompts/update', { projectId, id, patch });
+  },
+  deletePrompt(projectId: string, id: string) {
+    return post<{ ok: boolean }>('/api/prompts/delete', { projectId, id });
+  },
+  researchPrompts(projectId: string, params: { seedKeywords: string[]; country?: string; platform?: string }) {
+    return post<PromptResearchResult>('/api/prompts/research', { projectId, ...params });
+  },
+  explorePrompt(projectId: string, params: { promptText: string; country?: string; channels?: string[] }) {
+    return post<PromptExploreResult>('/api/prompts/explore', { projectId, ...params });
+  },
+  mapPromptPages(projectId: string, refreshCms = true) {
+    return post<{ mappedCount: number; ownedPageCount: number }>('/api/prompts/map-pages', { projectId, refreshCms });
+  },
+  fanoutPrompts(projectId: string, countries: string[]) {
+    return post<{ mode: string }>('/api/prompts/fanout', { projectId, countries });
+  },
+  publishResearchArtifacts(projectId: string) {
+    return post<{ mode: string }>('/api/research/publish-artifacts', { projectId });
+  },
 
-export function extractProfileFromSiteApi(
-  projectId: string,
-  siteUrl: string
-): Promise<{ ok: boolean; profile: ProjectProfile }> {
-  return requestJson('/api/profile/extract-site', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, siteUrl }),
-  });
-}
+  // AI 监测
+  estimateMonitorCost(projectId: string, params: { channels: string[]; repeats: number; promptIds?: string[] }) {
+    return post<CostEstimateResult>('/api/monitor/estimate', { projectId, ...params });
+  },
+  runMonitor(projectId: string, params: { channels: string[]; repeats: number; skipRecentDays?: number; promptIds?: string[] }) {
+    return post<{ run: { validSampleCount: number; errorSampleCount: number; actualCostUsd: number } }>('/api/monitor/run', { projectId, ...params });
+  },
+  overrideSample(projectId: string, sampleId: string, override: Record<string, unknown>) {
+    return post<{ ok: boolean }>('/api/monitor/override', { projectId, sampleId, override });
+  },
 
-export function publishTruthArtifactApi(projectId: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/profile/publish-artifact', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
+  // 站点技术体检与 CMS 页面同步
+  syncCmsPages(projectId: string) {
+    return post<{ synced: number; total: number }>('/api/cms/sync-pages', { projectId });
+  },
+  runTechAudit(projectId: string, siteUrl?: string) {
+    return post<{ audit: { totalScore: number } }>('/api/audit/run', { projectId, siteUrl });
+  },
+  writeLocalLlms(siteKey: string, llmsTxt: string) {
+    return post<{ filePath: string }>('/api/audit/write-llms', { siteKey, llmsTxt, confirm: true });
+  },
 
-export function addPromptsApi(
-  projectId: string,
-  items: Array<Partial<TrackingPrompt>>
-): Promise<{ ok: boolean; added: number; prompts: TrackingPrompt[] }> {
-  return requestJson('/api/prompts/add', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, items }),
-  });
-}
+  // 内容工厂
+  generateDraft(projectId: string, params: { promptId?: string; targetQuery: string; contentType: string; cmsCollection: string; preferBizModel: boolean; mode?: 'create' | 'refresh'; targetCmsEntityId?: string }) {
+    return post<{ mode: string; draft?: ContentDraft }>('/api/drafts/generate', { projectId, ...params });
+  },
+  loadCmsPageForRefresh(projectId: string, params: { logical: string; entityId: string; targetQuery?: string }) {
+    return post<{ draft: ContentDraft }>('/api/drafts/load-refresh', { projectId, ...params });
+  },
+  saveDraft(projectId: string, draft: Partial<ContentDraft>) {
+    return post<{ draft: ContentDraft }>('/api/drafts/save', { projectId, draft });
+  },
+  deleteDraft(projectId: string, id: string) {
+    return post<{ ok: boolean }>('/api/drafts/delete', { projectId, id });
+  },
+  publishDraftCms(projectId: string, params: { draftId: string; siteKey: string; collection: string; mode: 'draft' | 'publish'; syncKb?: boolean }) {
+    return post<{ ok: boolean; draft: ContentDraft }>('/api/drafts/publish-cms', { projectId, ...params, confirm: true });
+  },
 
-export function updatePromptApi(
-  id: string,
-  patch: Partial<TrackingPrompt>
-): Promise<{ ok: boolean; prompts: TrackingPrompt[] }> {
-  return requestJson('/api/prompts/update', {
-    method: 'POST',
-    body: JSON.stringify({ id, patch }),
-  });
-}
+  // 外部权威与工单
+  scoutAuthority(projectId: string) {
+    return post<{ sources: unknown[]; workOrders: AuthorityWorkOrder[]; errors: string[] }>('/api/authority/scout', { projectId });
+  },
+  upsertWorkOrder(projectId: string, order: Partial<AuthorityWorkOrder>) {
+    return post<{ workOrders: AuthorityWorkOrder[] }>('/api/authority/order/upsert', { projectId, order });
+  },
+  deleteWorkOrder(projectId: string, id: string) {
+    return post<{ ok: boolean }>('/api/authority/order/delete', { projectId, id });
+  },
 
-export function deletePromptApi(id: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/prompts/delete', {
-    method: 'POST',
-    body: JSON.stringify({ id }),
-  });
-}
-
-export function fanoutPromptsApi(
-  projectId: string,
-  countries: string[],
-  preferBizModel: boolean
-): Promise<{ ok: boolean; mode: string; added?: number }> {
-  return requestJson('/api/prompts/fanout', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, countries, preferBizModel }),
-  });
-}
-
-export function runVisibilityCheckApi(
-  projectId: string,
-  promptIds?: string[]
-): Promise<{ ok: boolean; workspace: WorkspaceSnapshot }> {
-  return requestJson('/api/visibility/run', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, promptIds }),
-  });
-}
-
-export function runTechAuditApi(
-  projectId: string,
-  siteUrl?: string
-): Promise<{ ok: boolean; audit: TechAuditRecord & { artifactMode?: string } }> {
-  return requestJson('/api/audit/run', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, siteUrl }),
-  });
-}
-
-export function writeLocalLlmsTxtApi(
-  siteKey: string,
-  llmsTxt: string
-): Promise<{ ok: boolean; filePath: string }> {
-  return requestJson('/api/audit/write-llms', {
-    method: 'POST',
-    body: JSON.stringify({ siteKey, llmsTxt, confirm: true }),
-  });
-}
-
-export function generateDraftApi(params: {
-  projectId: string;
-  promptId?: string;
-  targetQuery: string;
-  contentType: string;
-  cmsCollection: string;
-  preferBizModel: boolean;
-}): Promise<{ ok: boolean; mode: string; draft?: ContentDraft; kbHitCount?: number }> {
-  return requestJson('/api/drafts/generate', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  });
-}
-
-export function saveDraftApi(
-  draft: Partial<ContentDraft>
-): Promise<{ ok: boolean; draft: ContentDraft }> {
-  return requestJson('/api/drafts/save', {
-    method: 'POST',
-    body: JSON.stringify({ draft }),
-  });
-}
-
-export function deleteDraftApi(id: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/drafts/delete', {
-    method: 'POST',
-    body: JSON.stringify({ id }),
-  });
-}
-
-export function publishDraftToCmsApi(params: {
-  draftId: string;
-  siteKey: string;
-  collection: string;
-  mode: 'draft' | 'publish';
-  syncKb?: boolean;
-}): Promise<{ ok: boolean; draft: ContentDraft }> {
-  return requestJson('/api/drafts/publish-cms', {
-    method: 'POST',
-    body: JSON.stringify({ ...params, confirm: true }),
-  });
-}
-
-export function cancelJobApi(jobId: string, bizRunId: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/jobs/cancel', {
-    method: 'POST',
-    body: JSON.stringify({ jobId, bizRunId }),
-  });
-}
-
-export function kbSearchApi(
-  projectId: string,
-  query: string,
-  siteId?: string
-): Promise<{ ok: boolean; hits?: unknown[]; count?: number; error?: string }> {
-  return requestJson('/api/kb/search', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, query, siteId }),
-  });
-}
-
-export function kbDocumentsListApi(
-  projectId: string,
-  siteId?: string,
-  search?: string
-): Promise<{ ok: boolean; documents?: unknown[]; count?: number }> {
-  return requestJson('/api/kb/documents/list', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, siteId, search }),
-  });
-}
-
-export function kbDocumentsSaveApi(
-  projectId: string,
-  document: { id?: string; title: string; content: string; domain?: string; lang?: string },
-  siteId?: string
-): Promise<{ ok: boolean }> {
-  return requestJson('/api/kb/documents/save', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, siteId, document, confirm: true }),
-  });
-}
-
-export function kbSyncFromCmsApi(projectId: string, siteId?: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/kb/sync-from-cms', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, siteId, confirm: true }),
-  });
-}
-
-export function seoRefreshApi(
-  projectId: string,
-  gscProperty?: string
-): Promise<{ ok: boolean; seo: import('../types/geo').SeoSnapshot }> {
-  return requestJson('/api/seo/refresh', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, gscProperty }),
-  });
-}
-
-export function seoImportGscPromptsApi(
-  projectId: string
-): Promise<{ ok: boolean; added: number; message: string }> {
-  return requestJson('/api/seo/import-gsc-prompts', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function gapPlanApi(
-  projectId: string,
-  preferBizModel = false
-): Promise<{ ok: boolean; mode: string; plan?: import('../types/geo').GapPlan; opportunityCount?: number }> {
-  return requestJson('/api/gap/plan', {
-    method: 'POST',
-    body: JSON.stringify({ projectId, preferBizModel }),
-  });
-}
-
-export function diagnosisPackApi(projectId: string): Promise<{ ok: boolean; mode: string; diagnosis?: unknown }> {
-  return requestJson('/api/diagnosis/pack', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function researchSeedApi(projectId: string): Promise<{ ok: boolean; mode: string }> {
-  return requestJson('/api/research/seed', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function authorityScoutApi(projectId: string): Promise<{
-  ok: boolean;
-  mode: string;
-  authorityPlan?: import('../types/geo').AuthorityPlan;
-  mentions?: import('../types/geo').AuthorityMentions;
-}> {
-  return requestJson('/api/authority/scout', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function knowledgeEntityPackApi(projectId: string): Promise<{
-  ok: boolean;
-  mode: string;
-  brandEntity?: Record<string, unknown>;
-  brandKg?: Record<string, unknown>;
-  schemaPlan?: Record<string, unknown>;
-  factCheck?: {
-    score?: number;
-    issues?: Array<{ severity?: string; issue?: string }>;
-    kbDocCount?: number;
-    kbTitles?: string[];
-  };
-}> {
-  return requestJson('/api/knowledge/entity-pack', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function monitorTrendApi(
-  projectId: string
-): Promise<{ ok: boolean; trend: import('../types/geo').MonitorTrend }> {
-  return requestJson('/api/monitor/trend', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function monthlyMonitorReportApi(projectId: string): Promise<{
-  ok: boolean;
-  mode: string;
-  monthlyReport?: import('../types/geo').MonthlyMonitorReport;
-  trend?: import('../types/geo').MonitorTrend;
-}> {
-  return requestJson('/api/monitor/monthly-report', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function fetchKeywordPoolApi(
-  projectId: string
-): Promise<{ ok: boolean } & import('../types/geo').KeywordPoolSummary> {
-  return requestJson('/api/artifacts/keyword-pool', {
-    method: 'POST',
-    body: JSON.stringify({ projectId }),
-  });
-}
-
-export function ensureKeywordPoolApi(
-  projectId: string,
-  options?: { forceRefresh?: boolean; async?: boolean }
-): Promise<{
-  ok: boolean;
-  mode: string;
-  found?: boolean;
-  job?: { id: string; bizRunId?: string };
-  preview?: string;
-  lineCount?: number;
-}> {
-  return requestJson('/api/artifacts/ensure-keyword-pool', {
-    method: 'POST',
-    body: JSON.stringify({
-      projectId,
-      forceRefresh: Boolean(options?.forceRefresh),
-      async: options?.async !== false,
-    }),
-  });
-}
-
-/** Embeds Host：项目列表 */
-export function listProjectsApi(): Promise<{ ok: boolean; projects: import('../types/geo').ProjectSummary[] }> {
-  return requestJson('/api/projects');
-}
-
-/** Embeds Host：鉴权上下文 */
-export function getContextApi(
-  projectId?: string
-): Promise<{ ok: boolean; context: import('../types/geo').DeployBridgeContext }> {
-  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
-  return requestJson(`/api/context${query}`);
-}
-
-export function openCmsApi(origin?: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/context/open-cms', {
-    method: 'POST',
-    body: JSON.stringify({ origin: origin || undefined }),
-  });
-}
-
-export function openCrmApi(opts?: { origin?: string; loginUrl?: string }): Promise<{ ok: boolean }> {
-  return requestJson('/api/context/open-crm', {
-    method: 'POST',
-    body: JSON.stringify({
-      origin: opts?.origin || undefined,
-      loginUrl: opts?.loginUrl || undefined,
-    }),
-  });
-}
-
-export function openCfAuthApi(reason?: string): Promise<{ ok: boolean }> {
-  return requestJson('/api/context/open-cf-auth', {
-    method: 'POST',
-    body: JSON.stringify({ reason: reason || '工作台请求 Cloudflare 授权' }),
-  });
-}
+  // CRM KB & SEO & 报告
+  kbSearch(projectId: string, query: string) {
+    return post<{ hits: unknown[]; count: number; error?: string }>('/api/kb/search', { projectId, query });
+  },
+  kbListDocuments(projectId: string, search = '') {
+    return post<{ documents: Array<{ id: string; title: string; domain?: string; status?: string; chunks_count?: number }>; count: number }>(
+      '/api/kb/documents/list',
+      { projectId, search }
+    );
+  },
+  kbSaveDocument(projectId: string, document: { title: string; content: string; domain: string; lang: string }) {
+    return post<{ ok: boolean }>('/api/kb/documents/save', { projectId, document, confirm: true });
+  },
+  kbSyncFromCms(projectId: string) {
+    return post<{ ok: boolean }>('/api/kb/sync-from-cms', { projectId, confirm: true });
+  },
+  refreshSeo(projectId: string) {
+    return post<{ ok: boolean }>('/api/seo/refresh', { projectId });
+  },
+  importGscPrompts(projectId: string) {
+    return post<{ added: number; message: string }>('/api/seo/import-gsc-prompts', { projectId });
+  },
+  ensureKeywordPool(projectId: string, forceRefresh = false) {
+    return post<{ mode?: string }>('/api/artifacts/ensure-keyword-pool', { projectId, forceRefresh });
+  },
+  buildDiagnosisPack(projectId: string) {
+    return post<{ mode: string; report: { id: string; title: string; summary: string } }>('/api/diagnosis/pack', { projectId });
+  },
+  buildMonthlyReport(projectId: string) {
+    return post<{ mode: string; report: { id: string; title: string; summary: string } }>('/api/monitor/monthly-report', { projectId });
+  },
+  runGapPlan(projectId: string) {
+    return post<{ mode: string }>('/api/gap/plan', { projectId });
+  },
+  cancelJob(projectId: string, jobId: string, bizRunId: string) {
+    return post<{ ok: boolean }>('/api/jobs/cancel', { projectId, jobId, bizRunId });
+  },
+};

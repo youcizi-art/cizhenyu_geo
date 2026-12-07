@@ -1,358 +1,162 @@
 import { Fragment, useState } from 'react';
+import { geoApi } from '../api/geoApi';
 import type {
-  AgentLaunchRequest,
   CitationOpportunity,
-  GapPlan,
+  CostEstimateResult,
+  MonitorInsights,
+  MonitorRun,
+  MonitorSample,
   MonitorTrend,
-  MonthlyMonitorReport,
-  VisibilityInsights,
-  VisibilityResultItem,
-  VisibilityRun,
 } from '../types/geo';
 
 interface TrackingPageProps {
-  runs: VisibilityRun[];
-  results: VisibilityResultItem[];
-  insights: VisibilityInsights;
-  monitorTrend?: MonitorTrend | null;
-  monthlyReport?: MonthlyMonitorReport | null;
+  projectId: string;
+  runs: MonitorRun[];
+  samples: MonitorSample[];
+  insights: MonitorInsights;
+  monitorTrend: MonitorTrend;
   busyAction: string;
-  onRunVisibility: () => void;
-  onWriteForOpportunity: (opp: CitationOpportunity) => void;
-  onOpenExternalUrl: (url: string) => void;
-  onRunGapPlan: () => void;
+  onRunMonitor: (params: { channels: string[]; repeats: number; skipRecentDays: number }) => void;
+  onOverrideSample: (sampleId: string, override: Record<string, unknown>) => void;
   onBuildMonthlyReport: () => void;
-  onLaunchAgent: (req: AgentLaunchRequest) => void;
-  gapPlan: GapPlan | null;
+  onWriteForOpportunity: (opp: CitationOpportunity) => void;
+  onOpenUrl: (url: string) => void;
+  onNotify: (type: 'ok' | 'err', text: string) => void;
 }
 
-function deltaText(n: number | undefined | null) {
-  const v = Number(n || 0);
-  if (!v) return '持平';
-  return v > 0 ? `+${v}` : `${v}`;
-}
+const CHANNEL_OPTIONS = [
+  { id: 'google_aio', label: 'Google AI Overview（默认）', tier: '常规' },
+  { id: 'chatgpt_api', label: 'ChatGPT 联网 API（默认）', tier: '常规' },
+  { id: 'perplexity_api', label: 'Perplexity 联网 API（默认）', tier: '常规' },
+  { id: 'gemini_api', label: 'Gemini 联网 API', tier: '常规' },
+  { id: 'claude_api', label: 'Claude 联网 API', tier: '常规' },
+  { id: 'chatgpt_web', label: 'ChatGPT 真实网页实采 (Scraper)', tier: '高保真精测' },
+  { id: 'gemini_web', label: 'Gemini 真实网页实采 (Scraper)', tier: '高保真精测' },
+  { id: 'gateway_grounded', label: '用户自配联网网关', tier: '自配' },
+];
 
-const SENTIMENT_LABELS: Record<string, string> = {
-  positive: '正面推荐',
-  neutral: '中性提及',
-  negative: '负面评价',
-};
-
-/**
- * AI 推荐追踪页：查看 AI 到底有没有推荐我们、有哪些待抢占的空白问题，以及展开查看 AI 原文回答
- */
 export function TrackingPage({
+  projectId,
   runs,
-  results,
+  samples,
   insights,
   monitorTrend,
-  monthlyReport,
   busyAction,
-  onRunVisibility,
-  onWriteForOpportunity,
-  onOpenExternalUrl,
-  onRunGapPlan,
+  onRunMonitor,
+  onOverrideSample,
   onBuildMonthlyReport,
-  onLaunchAgent,
-  gapPlan,
+  onWriteForOpportunity,
+  onOpenUrl,
+  onNotify,
 }: TrackingPageProps) {
-  const [countryFilter, setCountryFilter] = useState('ALL');
+  const [channels, setChannels] = useState<string[]>(['google_aio', 'chatgpt_api', 'perplexity_api']);
+  const [repeats, setRepeats] = useState(1);
+  const [skipRecentDays, setSkipRecentDays] = useState(0);
+  const [estimate, setEstimate] = useState<CostEstimateResult | null>(null);
+  const [estimating, setEstimating] = useState(false);
   const [expandedId, setExpandedId] = useState('');
 
-  const countries = Array.from(new Set(results.map((r) => r.country)));
-  const filtered = countryFilter === 'ALL' ? results : results.filter((r) => r.country === countryFilter);
-  const wow = monitorTrend?.wow;
-  const week = monitorTrend?.weekOverWeek;
+  const toggleChannel = (id: string) => {
+    setChannels((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleEstimate = async () => {
+    if (!channels.length) return onNotify('err', '请至少勾选 1 个监测通道');
+    setEstimating(true);
+    try {
+      const res = await geoApi.estimateMonitorCost(projectId, { channels, repeats });
+      setEstimate(res);
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : String(err));
+    } finally {
+      setEstimating(false);
+    }
+  };
+
+  const m = insights.metrics;
 
   return (
     <div>
       <div className="gf-page-head">
         <div>
-          <h1 className="gf-page-title">AI 推荐追踪</h1>
-          <p className="gf-page-desc">
-            多引擎复测、周环比与月报素材；缺口可一键拉起 geo-content / geo-audit，不以传统排名冒充 GEO。
-          </p>
+          <h1 className="gf-page-title">07 · AI 搜索效果监测（多通道独立实采）</h1>
+          <p className="gf-page-desc">失败样本单列不计入分母；运行前支持费用预估与余额校验；支持展开完整原始回答与人工改判。</p>
         </div>
         <div className="gf-row">
-          <button
-            type="button"
-            className="gf-btn"
-            disabled={Boolean(busyAction)}
-            onClick={onBuildMonthlyReport}
-          >
-            {busyAction === 'monthlyReport' ? '生成中…' : '生成月报工件'}
+          <button type="button" className="gf-btn" disabled={Boolean(busyAction)} onClick={onBuildMonthlyReport}>
+            {busyAction === 'monthlyReport' ? '生成中…' : '生成月度运营报告'}
           </button>
-          <button
-            type="button"
-            className="gf-btn"
-            disabled={Boolean(busyAction)}
-            onClick={onRunGapPlan}
-          >
-            生成夺位计划
-          </button>
-          {countries.length > 1 && (
-            <select
-              className="gf-select"
-              style={{ width: 130 }}
-              value={countryFilter}
-              onChange={(e) => setCountryFilter(e.target.value)}
-            >
-              <option value="ALL">全部国家</option>
-              {countries.map((c) => (
-                <option key={c} value={c}>
-                  国家：{c}
-                </option>
-              ))}
+        </div>
+      </div>
+
+      {/* 采样控制与费用预估面板 */}
+      <div className="gf-card" style={{ marginBottom: 16 }}>
+        <strong style={{ fontSize: 14, display: 'block', marginBottom: 10 }}>采样通道与控本配置</strong>
+        <div className="gf-row" style={{ flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+          {CHANNEL_OPTIONS.map((ch) => (
+            <label key={ch.id} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', border: '1px solid #e5e7eb', borderRadius: 8, background: channels.includes(ch.id) ? '#eff6ff' : '#fff' }}>
+              <input type="checkbox" checked={channels.includes(ch.id)} onChange={() => toggleChannel(ch.id)} />
+              <span>{ch.label}</span>
+              <span className={`gf-pill ${ch.tier === '高保真精测' ? 'warn' : 'info'}`}>{ch.tier}</span>
+            </label>
+          ))}
+        </div>
+        <div className="gf-row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <label style={{ fontSize: 12 }}>
+            每题重复采样次数：
+            <select className="gf-select" style={{ width: 90, marginLeft: 6 }} value={repeats} onChange={(e) => setRepeats(Number(e.target.value))}>
+              <option value={1}>1 次 (日常)</option>
+              <option value={2}>2 次</option>
+              <option value={3}>3 次 (精测)</option>
             </select>
-          )}
+          </label>
+          <label style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <input type="checkbox" checked={skipRecentDays > 0} onChange={(e) => setSkipRecentDays(e.target.checked ? 7 : 0)} />
+            跳过近 7 天已成功采样的问题（防重复扣费）
+          </label>
+          <button type="button" className="gf-btn sm" disabled={estimating || !channels.length} onClick={() => void handleEstimate()}>
+            {estimating ? '估算中…' : '1. 预估费用与查余额'}
+          </button>
           <button
             type="button"
             className="gf-btn primary"
-            disabled={busyAction === 'visibilityRun'}
-            onClick={onRunVisibility}
+            disabled={busyAction === 'monitorRun' || !channels.length}
+            onClick={() => onRunMonitor({ channels, repeats, skipRecentDays })}
           >
-            {busyAction === 'visibilityRun' ? '正在检测 AI 回答…' : '立即检测 AI 推荐'}
+            {busyAction === 'monitorRun' ? '多通道并发采集中…' : '2. 启动真实监测'}
           </button>
         </div>
+
+        {estimate && (
+          <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12 }}>
+            预计监测 <strong>{estimate.promptCount}</strong> 题 × <strong>{estimate.channels.length}</strong> 通道 × <strong>{estimate.repeats}</strong> 轮 = 预估费用 <strong>${estimate.estimatedCostUsd}</strong> USD
+            {estimate.balanceUsd != null ? ` · DataForSEO 当前余额 $${estimate.balanceUsd.toFixed(2)} USD` : estimate.balanceError ? ` · 余额查询提示：${estimate.balanceError}` : ''}
+          </div>
+        )}
       </div>
 
-      <div
-        className="gf-card"
-        style={{
-          marginBottom: 18,
-          display: 'grid',
-          gap: 12,
-          gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))',
-        }}
-      >
-        <div>
-          <div className="gf-muted">轮次环比·提及率</div>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>
-            {monitorTrend?.latest ? `${monitorTrend.latest.mentionRate}%` : '—'}
-          </div>
-          <div className="gf-help">
-            {wow?.hasPrevious ? `较上轮 ${deltaText(wow.mentionRateDelta)} pt` : '需至少两轮监测'}
-          </div>
+      {/* 分通道表现表 */}
+      <div className="gf-card" style={{ marginBottom: 16 }}>
+        <div className="gf-between" style={{ marginBottom: 10 }}>
+          <strong style={{ fontSize: 14 }}>分通道指标对比（历史有效轮次：{monitorTrend.runCount}）</strong>
+          <span className="gf-help">有效样本 {m.validSamples} · 失败 {m.errorSamples} · 无AI答案 {m.noAnswerSamples}</span>
         </div>
-        <div>
-          <div className="gf-muted">周环比·提及率</div>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>
-            {week ? `${week.avgMentionRate}%` : '—'}
-          </div>
-          <div className="gf-help">
-            {week?.hasPreviousWeek ? `较上周 ${deltaText(week.mentionRateDelta)} pt` : '周数据积累中'}
-          </div>
-        </div>
-        <div>
-          <div className="gf-muted">推荐率</div>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>
-            {monitorTrend?.latest ? `${monitorTrend.latest.recommendedRate}%` : '—'}
-          </div>
-          <div className="gf-help">
-            {wow?.hasPrevious ? `较上轮 ${deltaText(wow.recommendedRateDelta)} pt` : '—'}
-          </div>
-        </div>
-        <div>
-          <div className="gf-muted">监测轮次</div>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>{monitorTrend?.runCount || runs.length}</div>
-          <div className="gf-help">引擎数 {monitorTrend?.engineTrends?.length || 0}</div>
-        </div>
-      </div>
-
-      {(monitorTrend?.engineTrends?.length || 0) > 0 && (
-        <div className="gf-card" style={{ marginBottom: 18 }}>
-          <strong style={{ fontSize: 14 }}>多引擎提及率趋势</strong>
-          <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-            {monitorTrend!.engineTrends.slice(0, 8).map((e) => (
-              <div key={e.engine} className="gf-between" style={{ fontSize: 13 }}>
-                <span className="gf-pill info">{e.engine}</span>
-                <span>
-                  {e.latestMentionRate == null ? '—' : `${e.latestMentionRate}%`}
-                  <span className="gf-help" style={{ marginLeft: 8 }}>
-                    环比 {deltaText(e.delta)} pt
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {monthlyReport && (
-        <div className="gf-card" style={{ marginBottom: 18 }}>
-          <strong style={{ fontSize: 14 }}>最近月报素材</strong>
-          <p style={{ fontSize: 13, color: '#4b5563', margin: '8px 0' }}>{monthlyReport.summary}</p>
-          {(monthlyReport.nextTasks || []).length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>
-              {monthlyReport.nextTasks!.slice(0, 5).map((t, i) => (
-                <li key={`${t.agent}-${i}`} style={{ marginBottom: 6 }}>
-                  <strong>{t.agent}</strong>：{t.title}{' '}
-                  {t.agent === 'geo-content' && insights.opportunities[0] ? (
-                    <button
-                      type="button"
-                      className="gf-btn sm"
-                      onClick={() =>
-                        onLaunchAgent({
-                          kind: 'content',
-                          targetQuery: insights.opportunities[0].promptText,
-                          contentType: insights.opportunities[0].recommendedContentType,
-                          promptId: insights.opportunities[0].promptId,
-                        })
-                      }
-                    >
-                      拉起
-                    </button>
-                  ) : null}
-                  {t.agent === 'geo-audit' ? (
-                    <button
-                      type="button"
-                      className="gf-btn sm"
-                      onClick={() => onLaunchAgent({ kind: 'gap_plan' })}
-                    >
-                      拉起
-                    </button>
-                  ) : null}
-                  {t.agent === 'geo-knowledge' ? (
-                    <button
-                      type="button"
-                      className="gf-btn sm"
-                      onClick={() => onLaunchAgent({ kind: 'knowledge_entity' })}
-                    >
-                      拉起
-                    </button>
-                  ) : null}
-                  {t.agent === 'geo-authority' ? (
-                    <button
-                      type="button"
-                      className="gf-btn sm"
-                      onClick={() => onLaunchAgent({ kind: 'authority_scout' })}
-                    >
-                      拉起
-                    </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {gapPlan && (
-        <div className="gf-card" style={{ marginBottom: 18 }}>
-          <strong style={{ fontSize: 15 }}>夺位计划（30/60 天）</strong>
-          <p style={{ fontSize: 13, color: '#4b5563', margin: '8px 0 12px' }}>{gapPlan.summary || '已生成计划'}</p>
-          <div className="gf-grid-2" style={{ gap: 12 }}>
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>30 天</div>
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, lineHeight: 1.5 }}>
-                {(gapPlan.days30 || []).slice(0, 6).map((item, i) => (
-                  <li key={i}>
-                    {item.query || item.action}
-                    {item.contentType ? (
-                      <button
-                        type="button"
-                        className="gf-btn sm"
-                        style={{ marginLeft: 6 }}
-                        onClick={() =>
-                          onWriteForOpportunity({
-                            promptId: '',
-                            promptText: String(item.query || ''),
-                            country: 'US',
-                            persona: 'search',
-                            stage: 'discovery',
-                            currentScore: 0,
-                            competitorHits: [],
-                            sampleCitations: [],
-                            urgency: 'high',
-                            recommendedContentType: item.contentType || 'comparison_guide',
-                          })
-                        }
-                      >
-                        写文
-                      </button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>60 天</div>
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, lineHeight: 1.5 }}>
-                {(gapPlan.days60 || []).slice(0, 6).map((item, i) => (
-                  <li key={i}>{item.query || item.action}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 待抢占的空白问题 */}
-      <div className="gf-card" style={{ marginBottom: 18 }}>
-        <div className="gf-between" style={{ marginBottom: 14 }}>
-          <div>
-            <strong style={{ fontSize: 15 }}>待抢占的客户问题（共 {insights.opportunities.length} 个）</strong>
-            <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>
-              针对这些问题在官网发布专业解答文章，能最快让 AI 开始推荐您的品牌
-            </div>
-          </div>
-          <span className="gf-pill warn">优先处理</span>
-        </div>
-
-        {insights.opportunities.length === 0 ? (
-          <div className="gf-empty">
-            {results.length === 0
-              ? '还没有检测记录，请点击右上角「立即检测 AI 推荐」。'
-              : '太棒了！当前检测的问题都已经获得了良好的品牌推荐。'}
-          </div>
+        {insights.byChannel.length === 0 ? (
+          <p className="gf-help" style={{ margin: 0 }}>尚无有效分通道数据。</p>
         ) : (
           <table className="gf-table">
             <thead>
-              <tr>
-                <th>客户提问</th>
-                <th style={{ width: 70 }}>国家</th>
-                <th style={{ width: 210 }}>目前谁被推荐了</th>
-                <th style={{ width: 135 }}>下一步</th>
-              </tr>
+              <tr><th>通道类型</th><th>平台引擎</th><th>有效样本</th><th>提及率</th><th>推荐率</th><th>官网引用率</th></tr>
             </thead>
             <tbody>
-              {insights.opportunities.map((opp) => (
-                <tr key={opp.promptId}>
-                  <td style={{ fontWeight: 500 }}>{opp.promptText}</td>
-                  <td><span className="gf-pill info">{opp.country}</span></td>
-                  <td>
-                    {opp.competitorHits.length > 0 ? (
-                      <span className="gf-pill danger">同行：{opp.competitorHits.join(', ')}</span>
-                    ) : (
-                      <span className="gf-pill warn">暂未推荐任何关注同行</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="gf-row" style={{ gap: 4 }}>
-                      <button
-                        type="button"
-                        className="gf-btn sm primary"
-                        disabled={Boolean(busyAction)}
-                        onClick={() =>
-                          onLaunchAgent({
-                            kind: 'content',
-                            promptId: opp.promptId,
-                            targetQuery: opp.promptText,
-                            contentType: opp.recommendedContentType,
-                          })
-                        }
-                      >
-                        拉起 geo-content
-                      </button>
-                      <button
-                        type="button"
-                        className="gf-btn sm"
-                        onClick={() => onWriteForOpportunity(opp)}
-                      >
-                        去编辑
-                      </button>
-                    </div>
-                  </td>
+              {insights.byChannel.map((c) => (
+                <tr key={`${c.channelType}-${c.engine}`}>
+                  <td><span className="gf-pill info">{c.channelType}</span></td>
+                  <td><strong>{c.engine}</strong></td>
+                  <td>{c.samples}</td>
+                  <td>{c.mentionRate}%</td>
+                  <td>{c.recommendedRate}%</td>
+                  <td>{c.citationRate}%</td>
                 </tr>
               ))}
             </tbody>
@@ -360,83 +164,92 @@ export function TrackingPage({
         )}
       </div>
 
-      {/* 逐条检测记录 */}
-      <div className="gf-card">
-        <div className="gf-between" style={{ marginBottom: 14 }}>
-          <strong style={{ fontSize: 15 }}>
-            最近一次检测明细
-            {runs[0] ? (
-              <span style={{ fontWeight: 400, fontSize: 12, color: '#9ca3af', marginLeft: 8 }}>
-                检测时间：{new Date(runs[0].createdAt).toLocaleString()}
-              </span>
-            ) : null}
-          </strong>
+      {/* 空白机会 */}
+      {insights.opportunities.length > 0 && (
+        <div className="gf-card" style={{ marginBottom: 16 }}>
+          <strong style={{ fontSize: 14, display: 'block', marginBottom: 10 }}>待抢占空白问题（{insights.opportunities.length}）</strong>
+          <table className="gf-table">
+            <thead>
+              <tr><th>问题</th><th>竞品占位</th><th>建议动作</th><th style={{ width: 95 }}>操作</th></tr>
+            </thead>
+            <tbody>
+              {insights.opportunities.slice(0, 12).map((o) => (
+                <tr key={o.promptId || o.promptText}>
+                  <td>{o.promptText}</td>
+                  <td style={{ fontSize: 12 }}>{o.competitorHits.join(', ') || '无'}</td>
+                  <td><span className="gf-pill warn">{o.recommendedAction === 'refresh_existing_page' ? '旧页改造' : '新建页面'}</span></td>
+                  <td><button type="button" className="gf-btn sm primary" onClick={() => onWriteForOpportunity(o)}>去创作</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+      )}
 
-        {filtered.length === 0 ? (
-          <div className="gf-empty">暂无检测结果。</div>
+      {/* 逐条样本与人工改判 */}
+      <div className="gf-card">
+        <div className="gf-between" style={{ marginBottom: 10 }}>
+          <strong style={{ fontSize: 14 }}>最新一轮样本明细（共 {samples.length} 条）</strong>
+          {runs[0] && <span className="gf-help">花费 ${runs[0].actualCostUsd} · {new Date(runs[0].createdAt).toLocaleString()}</span>}
+        </div>
+        {samples.length === 0 ? (
+          <div className="gf-empty">暂无样本记录</div>
         ) : (
           <table className="gf-table">
             <thead>
-              <tr>
-                <th style={{ width: 150 }}>检测渠道</th>
-                <th style={{ width: 65 }}>国家</th>
-                <th>客户提问</th>
-                <th style={{ width: 150 }}>是否推荐我方</th>
-                <th style={{ width: 90 }}>评价倾向</th>
-                <th style={{ width: 70 }}>得分</th>
-                <th style={{ width: 95 }}>AI 原文</th>
-              </tr>
+              <tr><th>引擎</th><th>问题</th><th>状态</th><th>提及/推荐</th><th>官网引用</th><th>准确率</th><th style={{ width: 80 }}>原文</th></tr>
             </thead>
             <tbody>
-              {filtered.map((item) => {
-                const open = expandedId === item.id;
+              {samples.slice(0, 60).map((s) => {
+                const open = expandedId === s.id;
                 return (
-                  <Fragment key={item.id}>
+                  <Fragment key={s.id}>
                     <tr>
-                      <td><span className="gf-pill info">{item.engine}</span></td>
-                      <td>{item.country}</td>
-                      <td>{item.promptText}</td>
+                      <td><span className="gf-pill info">{s.engine}</span></td>
+                      <td style={{ fontSize: 12 }}>{s.promptText}</td>
                       <td>
-                        {item.mentioned ? (
-                          <span className="gf-pill ok">有推荐（第 {item.rankPosition} 位）</span>
-                        ) : (
-                          <span className="gf-pill danger">未提及</span>
-                        )}
+                        <span className={`gf-pill ${s.status === 'ok' ? 'ok' : s.status === 'no_answer' ? 'warn' : 'danger'}`}>
+                          {s.status === 'ok' ? '有效' : s.status === 'no_answer' ? '无AI答案' : '通道失败'}
+                        </span>
                       </td>
-                      <td>{SENTIMENT_LABELS[item.sentiment] || item.sentiment}</td>
-                      <td><strong>{item.score}</strong></td>
                       <td>
-                        <button
-                          type="button"
-                          className="gf-btn sm"
-                          onClick={() => setExpandedId(open ? '' : item.id)}
-                        >
-                          {open ? '收起' : '看原文'}
+                        {s.status === 'ok'
+                          ? s.recommended ? `主动推荐${s.rankPosition ? ` (#${s.rankPosition})` : ''}` : s.mentioned ? '仅提及' : '未提及'
+                          : '—'}
+                      </td>
+                      <td>{s.citedOwnSite ? <span className="gf-pill ok">已引用</span> : '—'}</td>
+                      <td style={{ fontSize: 12 }}>{s.accuracyStatus}</td>
+                      <td>
+                        <button type="button" className="gf-btn sm" onClick={() => setExpandedId(open ? '' : s.id)}>
+                          {open ? '收起' : '核验'}
                         </button>
                       </td>
                     </tr>
                     {open && (
                       <tr>
-                        <td colSpan={7} style={{ background: '#f8fafc', padding: 14 }}>
-                          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>AI 给客户的回答原文：</div>
-                          <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, color: '#374151', marginBottom: 10 }}>
-                            {item.answerExcerpt || '（无文本内容）'}
-                          </div>
-                          {item.citations.length > 0 && (
-                            <div className="gf-row">
-                              <span style={{ fontSize: 12, color: '#6b7280' }}>AI 引用的参考网页：</span>
-                              {item.citations.map((u) => (
-                                <button
-                                  key={u}
-                                  type="button"
-                                  className="gf-btn sm"
-                                  onClick={() => onOpenExternalUrl(u)}
-                                >
-                                  {u}
-                                </button>
-                              ))}
-                            </div>
+                        <td colSpan={7} style={{ background: '#f8fafc', padding: 12 }}>
+                          {s.status === 'error' ? (
+                            <div style={{ color: '#b91c1c', fontSize: 12 }}>通道错误信息：{s.errorMessage}</div>
+                          ) : (
+                            <>
+                              <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, marginBottom: 10 }}>{s.answerExcerpt || '（无正文）'}</div>
+                              {s.citations?.length > 0 && (
+                                <div className="gf-row" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                                  <span className="gf-help">引用源：</span>
+                                  {s.citations.map((c) => (
+                                    <button key={c.url} type="button" className="gf-btn sm" onClick={() => onOpenUrl(c.url)}>
+                                      {c.domain || c.url}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="gf-row" style={{ gap: 6 }}>
+                                <span className="gf-help">人工抽检改判：</span>
+                                <button type="button" className="gf-btn sm" onClick={() => onOverrideSample(s.id, { mentioned: true, recommended: true })}>判为主动推荐</button>
+                                <button type="button" className="gf-btn sm" onClick={() => onOverrideSample(s.id, { accuracyStatus: 'accurate' })}>事实准确</button>
+                                <button type="button" className="gf-btn sm" onClick={() => onOverrideSample(s.id, { accuracyStatus: 'inaccurate' })}>事实有误</button>
+                              </div>
+                            </>
                           )}
                         </td>
                       </tr>

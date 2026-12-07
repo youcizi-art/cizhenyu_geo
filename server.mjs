@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 /**
- * 磁帧鱼外贸 GEO 自动优化平台 — HTTP 服务端入口
- * 提供 REST API 与前端工作台静态资源托管（默认监听 127.0.0.1:20210）。
- * 运营项目一律来自 Deploy（磁帧鱼客户端）的真实项目，不再生成虚拟默认项目。
+ * 磁帧鱼 SEO·GEO 站上增长工作台 — HTTP 服务端入口（v2 商用版）
+ * 仅负责静态托管、参数解析与路由装配；所有项目数据按 home/projects/{projectId}/ 严格隔离。
  */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
-import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/aeo-auditor.mjs';
 import {
   cancelBizModelRun,
   fetchDeployProjects,
@@ -17,49 +15,40 @@ import {
   openCfAuthViaBridge,
   openCmsViaBridge,
   openCrmViaBridge,
-} from './server/bridge-client.mjs';
-import {
-  ensureKeywordPool,
-  extractKeywordSeedsFromPoolText,
-  getKeywordPoolArtifact,
-} from './server/project-artifacts.mjs';
-import { listCmsCollectionsSafe, pushDraftToCms } from './server/cms-publisher.mjs';
-import {
-  crmKbCategoriesList,
-  crmKbDocumentsList,
-  crmKbDocumentsSave,
-  crmKbSearch,
-  crmKbSyncFromCms,
-  resolveCrmSiteId,
-} from './server/crm-kb-client.mjs';
-import { buildAuthorityScoutPack } from './server/authority-scout.mjs';
-import { buildDiagnosisPack } from './server/diagnosis-pack.mjs';
-import { buildKnowledgeEntityPack } from './server/knowledge-entity.mjs';
-import { generateGeoContentDraft, triggerGapStrategy, triggerPromptFanout } from './server/model-jobs.mjs';
-import { upsertMonitorPanelArtifact } from './server/monitor-panel.mjs';
-import { buildMonitorTrend, buildMonthlyMonitorReport } from './server/monitor-report.mjs';
-import { buildResearchSeedArtifacts } from './server/research-seed.mjs';
-import {
-  getSeoSnapshot,
-  importGscQueriesAsPrompts,
-  refreshSeoSnapshot,
-} from './server/seo-monitor.mjs';
+} from './server/core/bridge-client.mjs';
 import {
   addTrackingPrompts,
-  deleteContentDraft,
+  deleteAtomicFact,
+  deleteBrandEntity,
   deleteTrackingPrompt,
-  getLatestTechAudit,
   getProjectProfile,
-  listContentDrafts,
-  listModelJobs,
+  listAtomicFacts,
+  listBrandEntities,
+  listPromptTopics,
   listTrackingPrompts,
-  listVisibilityResults,
-  listVisibilityRuns,
   saveProjectProfile,
-  updateModelJob,
   updateTrackingPrompt,
+  upsertAtomicFact,
+  upsertBrandEntity,
+} from './server/core/db-queries.mjs';
+import {
+  deleteAuthorityWorkOrder,
+  deleteContentDraft,
+  getLatestTechAudit,
+  getSeoSnapshot,
+  listAuthorityWorkOrders,
+  listCitationSources,
+  listContentDrafts,
+  listDeliverableReports,
+  listModelJobs,
+  listMonitorRuns,
+  listMonitorSamples,
+  listOwnedPages,
+  overrideMonitorSample,
+  updateModelJob,
+  upsertAuthorityWorkOrder,
   upsertContentDraft,
-} from './server/db.mjs';
+} from './server/core/db-records.mjs';
 import {
   ROOT,
   codeStamp,
@@ -67,20 +56,55 @@ import {
   ensureHome,
   pidPath,
   portPath,
+  projectDir,
   resolveLlmProbeEndpoints,
-} from './server/paths.mjs';
-import { evaluateContentQualityGate } from './server/quality-gate.mjs';
-import { startBackgroundScheduler, stopBackgroundScheduler } from './server/scheduler.mjs';
+} from './server/core/paths.mjs';
 import {
-  extractTruthFromWebsite,
+  crmKbDocumentsList,
+  crmKbDocumentsSave,
+  crmKbSearch,
+  crmKbSyncFromCms,
+  listCmsCollectionsSafe,
+  resolveCrmSiteId,
+  syncCmsOwnedPages,
+} from './server/integrations/cms-crm.mjs';
+import { estimateMonitorCost } from './server/integrations/dfs-client.mjs';
+import {
+  ensureKeywordPool,
+  extractKeywordSeedsFromPoolText,
+  getKeywordPoolArtifact,
   publishTruthToArtifactPool,
+  refreshSeoAndReferralSnapshot,
   syncTruthFromProjectArtifacts,
-} from './server/truth-sync.mjs';
-import { buildVisibilityInsights, executeVisibilityRun } from './server/visibility-runner.mjs';
+} from './server/integrations/search-crawl.mjs';
+import { scoutAuthoritySources } from './server/modules/authority-hub.mjs';
+import {
+  evaluateContentQualityGate,
+  generateDraftViaGateway,
+  loadCmsPageForRefresh,
+  publishDraftWithGate,
+} from './server/modules/content-studio.mjs';
+import { buildKnowledgeEntityPack } from './server/modules/entity-kb.mjs';
+import { executeMonitorRun, exploreSinglePrompt } from './server/modules/monitor-engine.mjs';
+import { buildMonitorInsights, buildMonitorTrend, buildSeoGeoMatrix } from './server/modules/monitor-metrics.mjs';
+import {
+  importGscQueriesToPrompts,
+  mapPromptsToOwnedPages,
+  publishResearchArtifacts,
+  researchRealPrompts,
+  upsertPromptTopic,
+} from './server/modules/prompt-hub.mjs';
+import { buildDiagnosisDeliverable, buildMonthlyDeliverable } from './server/modules/report-builder.mjs';
+import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/modules/site-auditor.mjs';
+import {
+  launchGeoAuditGapPlan,
+  launchGeoContentAgent,
+  launchGeoResearchFanout,
+} from './server/workflows/agent-runner.mjs';
+import { startBackgroundScheduler, stopBackgroundScheduler } from './server/workflows/scheduler.mjs';
 
 const PUBLIC_DIR = join(ROOT, 'public');
 const STAMP = codeStamp();
-
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -92,10 +116,7 @@ const MIME_TYPES = {
 };
 
 function sendJson(res, status, payload) {
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(payload));
 }
 
@@ -106,15 +127,12 @@ function readJsonBody(req) {
     req.on('data', (chunk) => {
       raw += chunk;
       if (raw.length > 2 * 1024 * 1024) {
-        rejectPromise(new Error('请求内容过大'));
+        rejectPromise(new Error('请求体过大'));
         req.destroy();
       }
     });
     req.on('end', () => {
-      if (!raw.trim()) {
-        resolvePromise({});
-        return;
-      }
+      if (!raw.trim()) return resolvePromise({});
       try {
         resolvePromise(JSON.parse(raw));
       } catch {
@@ -133,23 +151,17 @@ function requireProjectId(body) {
 
 function openExternalHttpUrl(rawUrl) {
   const parsed = new URL(String(rawUrl || '').trim());
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('仅允许在系统浏览器打开 http/https 链接');
-  }
-  const href = parsed.href;
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('仅允许打开 http/https 链接');
   const [cmd, args] =
     process.platform === 'win32'
-      ? ['cmd', ['/c', 'start', '', href]]
+      ? ['cmd', ['/c', 'start', '', parsed.href]]
       : process.platform === 'darwin'
-        ? ['open', [href]]
-        : ['xdg-open', [href]];
+        ? ['open', [parsed.href]]
+        : ['xdg-open', [parsed.href]];
   const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
 }
 
-/**
- * 把 Deploy 项目结构转换为工作台使用的精简结构
- */
 function mapDeployProject(p) {
   return {
     id: String(p.id),
@@ -160,10 +172,6 @@ function mapDeployProject(p) {
   };
 }
 
-/**
- * Deploy 项目是站点信息的权威来源：项目名与站点标识始终同步，
- * 官网地址与品牌名仅在用户尚未填写时自动带入，避免覆盖人工修改。
- */
 function syncProfileWithDeployProject(project) {
   const profile = getProjectProfile(project.id);
   const patch = {};
@@ -174,27 +182,29 @@ function syncProfileWithDeployProject(project) {
   if (Object.keys(patch).length) saveProjectProfile(project.id, patch);
 }
 
-function buildWorkspaceSnapshot(projectId) {
-  const runs = listVisibilityRuns(projectId, 12);
+export function buildWorkspaceSnapshot(projectId) {
+  const runs = listMonitorRuns(projectId, 15);
   const latestRunId = runs[0]?.id || '';
-  let monitorTrend = null;
-  try {
-    monitorTrend = buildMonitorTrend(projectId);
-  } catch {
-    monitorTrend = null;
-  }
   return {
     projectId,
     profile: getProjectProfile(projectId),
+    entities: listBrandEntities(projectId),
+    atomicFacts: listAtomicFacts(projectId),
+    topics: listPromptTopics(projectId),
     prompts: listTrackingPrompts(projectId),
+    ownedPages: listOwnedPages(projectId),
     runs,
-    latestResults: listVisibilityResults(projectId, latestRunId),
-    insights: buildVisibilityInsights(projectId, latestRunId),
+    latestSamples: latestRunId ? listMonitorSamples(projectId, latestRunId, 200) : [],
+    insights: buildMonitorInsights(projectId, latestRunId),
+    monitorTrend: buildMonitorTrend(projectId),
+    seoGeoMatrix: buildSeoGeoMatrix(projectId),
+    citationSources: listCitationSources(projectId),
+    workOrders: listAuthorityWorkOrders(projectId),
     latestAudit: getLatestTechAudit(projectId),
     drafts: listContentDrafts(projectId),
-    jobs: listModelJobs(projectId, 10),
+    jobs: listModelJobs(projectId, 12),
     seo: getSeoSnapshot(projectId),
-    monitorTrend,
+    reports: listDeliverableReports(projectId, 12),
   };
 }
 
@@ -206,234 +216,184 @@ async function handleBootstrap(res, urlObj) {
     getBridgeContextSafe(requestedId),
   ]);
   const projects = (Array.isArray(deploy.projects) ? deploy.projects : []).map(mapDeployProject);
-
-  // 优先使用 Deploy 传入的项目；否则默认选中第一个非 default 的真实项目
   const current =
     projects.find((p) => p.id === requestedId) ||
     (requestedId ? null : projects.find((p) => p.id !== 'default') || projects[0]) ||
     null;
   if (current) syncProfileWithDeployProject(current);
 
-  // 客户端离线时仍允许按 URL 中的项目 ID 查看本地已有数据
   const projectId = current?.id || requestedId;
   const workspace = projectId ? buildWorkspaceSnapshot(projectId) : null;
-  const cmsCollections = workspace?.profile.siteKey && deploy.connected
-    ? await listCmsCollectionsSafe(workspace.profile.siteKey)
-    : ['article', 'b2b_article', 'product', 'faq'];
+  const cmsCollections =
+    workspace?.profile.siteKey && deploy.connected
+      ? await listCmsCollectionsSafe(workspace.profile.siteKey)
+      : ['article', 'b2b_article', 'product', 'faq'];
 
   let keywordPool = { found: false, preview: '', lineCount: 0, artifactId: '' };
   if (projectId && (deploy.connected || context.ok)) {
     try {
       const kp = await getKeywordPoolArtifact(projectId);
-      keywordPool = {
-        found: Boolean(kp.found),
-        preview: kp.preview || '',
-        lineCount: kp.lineCount || 0,
-        artifactId: kp.artifact?.artifactId || '',
-      };
+      keywordPool = { found: Boolean(kp.found), preview: kp.preview || '', lineCount: kp.lineCount || 0, artifactId: kp.artifact?.artifactId || '' };
     } catch {
-      // 桥抖动时不阻断 bootstrap
+      // 桥抖动不阻断
     }
   }
-
-  // 项目列表与 context 任一成功即视为桥已接通（避免单接口抖动误报离线）
   const connected = deploy.connected || context.ok;
-
   return sendJson(res, 200, {
     ok: true,
-    bridge: {
-      connected,
-      error: connected ? '' : deploy.error || context.message || '',
-      toolIds: bridgeTools.map((t) => String(t?.id || '')).filter(Boolean),
-    },
-    context: {
-      cms: context.cms,
-      crm: context.crm,
-      cf: context.cf,
-      sitesDir: context.sitesDir,
-      workRoot: context.workRoot,
-      systemRoot: context.systemRoot,
-      capabilities: context.capabilities,
-      bizModels: context.bizModels,
-      project: context.project,
-    },
+    bridge: { connected, error: connected ? '' : deploy.error || context.message || '', toolIds: bridgeTools.map((t) => String(t?.id || '')).filter(Boolean) },
+    context: { cms: context.cms, crm: context.crm, cf: context.cf, sitesDir: context.sitesDir, workRoot: context.workRoot, systemRoot: context.systemRoot, capabilities: context.capabilities, bizModels: context.bizModels, project: context.project },
     keywordPool,
     projects,
-    probeEndpoints: resolveLlmProbeEndpoints().map((e) => ({
-      source: e.source,
-      engineLabel: e.engineLabel,
-      model: e.model,
-    })),
+    probeEndpoints: resolveLlmProbeEndpoints().map((e) => ({ source: e.source, engineLabel: e.engineLabel, model: e.model, grounded: e.grounded })),
     cmsCollections,
     workspace,
   });
 }
 
-/**
- * 业务接口路由表：每个接口只做参数解析与响应封装，业务逻辑在 server/ 模块中
- */
 const POST_ROUTES = {
-  '/api/open-url': async (body) => {
-    openExternalHttpUrl(body.url);
-    return {};
-  },
+  '/api/open-url': async (body) => { openExternalHttpUrl(body.url); return {}; },
   '/api/context/open-cms': async (body) => openCmsViaBridge({ origin: body.origin }),
-  '/api/context/open-crm': async (body) =>
-    openCrmViaBridge({ origin: body.origin, loginUrl: body.loginUrl }),
-  '/api/context/open-cf-auth': async (body) =>
-    openCfAuthViaBridge(String(body.reason || '')),
-  '/api/profile/save': async (body) => ({
-    profile: saveProjectProfile(requireProjectId(body), body.profile || {}),
-  }),
+  '/api/context/open-crm': async (body) => openCrmViaBridge({ origin: body.origin, loginUrl: body.loginUrl }),
+  '/api/context/open-cf-auth': async (body) => openCfAuthViaBridge(String(body.reason || '')),
+
+  // 品牌资料、实体与原子事实
+  '/api/profile/save': async (body) => ({ profile: saveProjectProfile(requireProjectId(body), body.profile || {}) }),
   '/api/profile/sync-artifacts': async (body) => syncTruthFromProjectArtifacts(requireProjectId(body)),
-  '/api/profile/extract-site': async (body) =>
-    extractTruthFromWebsite(requireProjectId(body), String(body.siteUrl || '')),
   '/api/profile/publish-artifact': async (body) => publishTruthToArtifactPool(requireProjectId(body)),
-  '/api/prompts/add': async (body) =>
-    addTrackingPrompts(requireProjectId(body), Array.isArray(body.items) ? body.items : [body]),
-  '/api/prompts/update': async (body) => ({
-    prompts: updateTrackingPrompt(String(body.id || ''), body.patch || {}),
-  }),
-  '/api/prompts/delete': async (body) => {
-    deleteTrackingPrompt(String(body.id || ''));
-    return {};
+  '/api/entities/upsert': async (body) => ({ entities: upsertBrandEntity(requireProjectId(body), body.entity || body) }),
+  '/api/entities/delete': async (body) => { deleteBrandEntity(requireProjectId(body), body.id); return {}; },
+  '/api/facts/upsert': async (body) => ({ atomicFacts: upsertAtomicFact(requireProjectId(body), body.fact || body) }),
+  '/api/facts/delete': async (body) => { deleteAtomicFact(requireProjectId(body), body.id); return {}; },
+  '/api/knowledge/entity-pack': async (body) => buildKnowledgeEntityPack(requireProjectId(body)),
+
+  // 问题研究、专题、Explorer 与页面映射
+  '/api/topics/upsert': async (body) => upsertPromptTopic(requireProjectId(body), body.topic || body),
+  '/api/prompts/add': async (body) => addTrackingPrompts(requireProjectId(body), Array.isArray(body.items) ? body.items : [body]),
+  '/api/prompts/update': async (body) => ({ prompts: updateTrackingPrompt(requireProjectId(body), String(body.id || ''), body.patch || {}) }),
+  '/api/prompts/delete': async (body) => { deleteTrackingPrompt(requireProjectId(body), String(body.id || '')); return {}; },
+  '/api/prompts/research': async (body) => researchRealPrompts(requireProjectId(body), body),
+  '/api/prompts/explore': async (body) => exploreSinglePrompt(requireProjectId(body), body),
+  '/api/prompts/map-pages': async (body) => mapPromptsToOwnedPages(requireProjectId(body), body),
+  '/api/prompts/fanout': async (body) => launchGeoResearchFanout(requireProjectId(body), body),
+  '/api/research/publish-artifacts': async (body) => publishResearchArtifacts(requireProjectId(body)),
+
+  // AI 搜索监测（费用预估 + 执行 + 人工改判 + 原始快照）
+  '/api/monitor/estimate': async (body) => {
+    const pid = requireProjectId(body);
+    const active = listTrackingPrompts(pid).filter((p) => p.enabled);
+    const count = Array.isArray(body.promptIds) && body.promptIds.length ? body.promptIds.length : Math.min(active.length, Number(body.maxPrompts || 30));
+    return estimateMonitorCost({ promptCount: count, channels: body.channels, repeats: body.repeats, checkBalance: body.checkBalance !== false });
   },
-  '/api/prompts/fanout': async (body) => triggerPromptFanout(requireProjectId(body), body),
-  '/api/visibility/run': async (body) => {
-    const projectId = requireProjectId(body);
-    const run = await executeVisibilityRun(projectId, body);
-    try {
-      await upsertMonitorPanelArtifact(projectId, run?.runId || '');
-    } catch {
-      // 工件写入失败不阻断监测主流程
-    }
-    return { workspace: buildWorkspaceSnapshot(projectId), runId: run?.runId || '' };
+  '/api/monitor/run': async (body) => {
+    const pid = requireProjectId(body);
+    const run = await executeMonitorRun(pid, body);
+    return { run, workspace: buildWorkspaceSnapshot(pid) };
   },
-  '/api/audit/run': async (body) => ({
-    audit: await runSiteTechAudit(requireProjectId(body), String(body.siteUrl || '')),
+  '/api/monitor/override': async (body) => ({
+    sample: overrideMonitorSample(requireProjectId(body), body.sampleId, body.override || {}),
   }),
+  '/api/monitor/sample-raw': async (body) => {
+    const pid = requireProjectId(body);
+    const rel = String(body.snapshotPath || '').replace(/^\/+/, '');
+    if (!rel || rel.includes('..')) throw new Error('非法快照路径');
+    const base = resolve(projectDir(pid));
+    const target = resolve(base, rel);
+    if (!target.startsWith(base) || !existsSync(target)) throw new Error('未找到原始快照文件');
+    return { raw: JSON.parse(readFileSync(target, 'utf8')) };
+  },
+
+  // 站点技术体检与 CMS 页面同步
+  '/api/cms/sync-pages': async (body) => syncCmsOwnedPages(requireProjectId(body)),
+  '/api/audit/run': async (body) => ({ audit: await runSiteTechAudit(requireProjectId(body), String(body.siteUrl || '')) }),
   '/api/audit/write-llms': async (body) => {
-    if (body.confirm !== true) throw new Error('写入网站文件前需要先确认');
+    if (body.confirm !== true) throw new Error('写入网站文件前必须 confirm: true');
     return writeLlmsTxtToLocalSite(body.siteKey, body.llmsTxt);
   },
-  '/api/drafts/generate': async (body) => generateGeoContentDraft(requireProjectId(body), body),
+
+  // 内容工厂（新建 + 旧页改造 + 质检 + 发布）
+  '/api/drafts/generate': async (body) => {
+    const pid = requireProjectId(body);
+    return body.preferBizModel ? launchGeoContentAgent(pid, body) : generateDraftViaGateway(pid, body);
+  },
+  '/api/drafts/load-refresh': async (body) => ({ draft: await loadCmsPageForRefresh(requireProjectId(body), body) }),
   '/api/drafts/save': async (body) => {
+    const pid = requireProjectId(body);
     const draftInput = body.draft || {};
-    const profile = getProjectProfile(requireProjectId(draftInput));
+    const profile = getProjectProfile(pid);
     const gateReport = evaluateContentQualityGate(draftInput, profile, {
       kbHitCount: draftInput.gateReport?.kbHitCount,
       kbEvidencePreview: draftInput.gateReport?.kbEvidencePreview,
       kbError: draftInput.gateReport?.kbError,
+      atomicFactsCount: listAtomicFacts(pid).length,
+      ownedPages: listOwnedPages(pid),
     });
-    return { draft: upsertContentDraft({ ...draftInput, gateScore: gateReport.score, gateReport }) };
+    return { draft: upsertContentDraft(pid, { ...draftInput, gateScore: gateReport.score, gateReport }) };
   },
-  '/api/drafts/delete': async (body) => {
-    deleteContentDraft(String(body.id || ''));
-    return {};
-  },
-  '/api/drafts/publish-cms': async (body) => pushDraftToCms(String(body.draftId || ''), body),
+  '/api/drafts/delete': async (body) => { deleteContentDraft(requireProjectId(body), String(body.id || '')); return {}; },
+  '/api/drafts/publish-cms': async (body) => publishDraftWithGate(requireProjectId(body), String(body.draftId || ''), body),
+
+  // 外部权威与工单
+  '/api/authority/scout': async (body) => scoutAuthoritySources(requireProjectId(body), body),
+  '/api/authority/order/upsert': async (body) => ({ workOrders: upsertAuthorityWorkOrder(requireProjectId(body), body.order || body) }),
+  '/api/authority/order/delete': async (body) => { deleteAuthorityWorkOrder(requireProjectId(body), String(body.id || '')); return {}; },
+
+  // CRM 知识库
   '/api/kb/search': async (body) => {
-    const projectId = requireProjectId(body);
-    const profile = getProjectProfile(projectId);
-    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
-    return crmKbSearch(siteId, String(body.query || ''), body);
+    const pid = requireProjectId(body);
+    return crmKbSearch(String(body.siteId || resolveCrmSiteId(getProjectProfile(pid))), String(body.query || ''), body);
   },
   '/api/kb/documents/list': async (body) => {
-    const projectId = requireProjectId(body);
-    const profile = getProjectProfile(projectId);
-    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
-    return crmKbDocumentsList(siteId, body);
+    const pid = requireProjectId(body);
+    return crmKbDocumentsList(String(body.siteId || resolveCrmSiteId(getProjectProfile(pid))), body);
   },
   '/api/kb/documents/save': async (body) => {
-    if (body.confirm !== true) throw new Error('写入知识库必须 confirm: true');
-    const projectId = requireProjectId(body);
-    const profile = getProjectProfile(projectId);
-    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
-    return crmKbDocumentsSave(siteId, body.document || body, true);
-  },
-  '/api/kb/categories/list': async (body) => {
-    const projectId = requireProjectId(body);
-    const profile = getProjectProfile(projectId);
-    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
-    return crmKbCategoriesList(siteId);
+    const pid = requireProjectId(body);
+    return crmKbDocumentsSave(String(body.siteId || resolveCrmSiteId(getProjectProfile(pid))), body.document || body, body.confirm === true);
   },
   '/api/kb/sync-from-cms': async (body) => {
-    if (body.confirm !== true) throw new Error('从 CMS 同步知识库必须 confirm: true');
-    const projectId = requireProjectId(body);
-    const profile = getProjectProfile(projectId);
-    const siteId = String(body.siteId || resolveCrmSiteId(profile) || '').trim();
-    return crmKbSyncFromCms(siteId, true);
+    const pid = requireProjectId(body);
+    return crmKbSyncFromCms(String(body.siteId || resolveCrmSiteId(getProjectProfile(pid))), body.confirm === true);
   },
-  '/api/seo/refresh': async (body) => ({
-    seo: await refreshSeoSnapshot(requireProjectId(body), body),
-  }),
-  '/api/seo/import-gsc-prompts': async (body) =>
-    importGscQueriesAsPrompts(requireProjectId(body), body),
-  '/api/gap/plan': async (body) => triggerGapStrategy(requireProjectId(body), body),
-  '/api/diagnosis/pack': async (body) => buildDiagnosisPack(requireProjectId(body)),
-  '/api/research/seed': async (body) => buildResearchSeedArtifacts(requireProjectId(body)),
-  '/api/knowledge/entity-pack': async (body) => buildKnowledgeEntityPack(requireProjectId(body)),
-  '/api/authority/scout': async (body) => buildAuthorityScoutPack(requireProjectId(body)),
-  '/api/monitor/trend': async (body) => ({
-    trend: buildMonitorTrend(requireProjectId(body)),
-  }),
-  '/api/monitor/monthly-report': async (body) => buildMonthlyMonitorReport(requireProjectId(body)),
+
+  // SEO、报告与任务
+  '/api/seo/refresh': async (body) => ({ seo: await refreshSeoAndReferralSnapshot(requireProjectId(body), body) }),
+  '/api/seo/import-gsc-prompts': async (body) => importGscQueriesToPrompts(requireProjectId(body), body),
+  '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
+  '/api/monitor/monthly-report': async (body) => buildMonthlyDeliverable(requireProjectId(body)),
+  '/api/gap/plan': async (body) => launchGeoAuditGapPlan(requireProjectId(body), body),
   '/api/artifacts/keyword-pool': async (body) => {
-    const projectId = requireProjectId(body);
-    const kp = await getKeywordPoolArtifact(projectId);
-    return {
-      found: kp.found,
-      preview: kp.preview || '',
-      lineCount: kp.lineCount || 0,
-      artifactId: kp.artifact?.artifactId || '',
-      seeds: extractKeywordSeedsFromPoolText(kp.content || ''),
-    };
+    const kp = await getKeywordPoolArtifact(requireProjectId(body));
+    return { found: kp.found, preview: kp.preview || '', lineCount: kp.lineCount || 0, seeds: extractKeywordSeedsFromPoolText(kp.content || '') };
   },
-  '/api/artifacts/ensure-keyword-pool': async (body) =>
-    ensureKeywordPool(requireProjectId(body), {
-      forceRefresh: Boolean(body.forceRefresh),
-      async: body.async !== false,
-    }),
+  '/api/artifacts/ensure-keyword-pool': async (body) => ensureKeywordPool(requireProjectId(body), { forceRefresh: Boolean(body.forceRefresh) }),
   '/api/jobs/cancel': async (body) => {
+    const pid = requireProjectId(body);
     if (body.bizRunId) await cancelBizModelRun(String(body.bizRunId));
-    if (body.jobId) updateModelJob(String(body.jobId), { status: 'cancelled', message: '已手动取消' });
+    if (body.jobId) updateModelJob(pid, String(body.jobId), { status: 'cancelled', message: '已手动取消' });
     return {};
   },
 };
 
 async function handleApi(req, res, urlObj) {
   const method = req.method || 'GET';
-  if (method === 'GET' && urlObj.pathname === '/api/bootstrap') {
-    return handleBootstrap(res, urlObj);
-  }
+  if (method === 'GET' && urlObj.pathname === '/api/bootstrap') return handleBootstrap(res, urlObj);
   if (method === 'GET' && urlObj.pathname === '/api/projects') {
-    try {
-      const deploy = await fetchDeployProjects();
-      const projects = (Array.isArray(deploy.projects) ? deploy.projects : []).map(mapDeployProject);
-      return sendJson(res, 200, {
-        ok: true,
-        connected: deploy.connected,
-        error: deploy.error || '',
-        projects,
-      });
-    } catch (err) {
-      return sendJson(res, 200, {
-        ok: true,
-        connected: false,
-        projects: [],
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+    const deploy = await fetchDeployProjects();
+    return sendJson(res, 200, { ok: true, connected: deploy.connected, error: deploy.error || '', projects: (deploy.projects || []).map(mapDeployProject) });
   }
-  if (method === 'GET' && urlObj.pathname === '/api/context') {
-    const projectId = String(urlObj.searchParams.get('projectId') || '').trim();
-    const context = await getBridgeContextSafe(projectId);
-    return sendJson(res, 200, { ok: true, context });
+  if (method === 'GET' && urlObj.pathname === '/api/reports/export') {
+    const pid = String(urlObj.searchParams.get('projectId') || '').trim();
+    const id = String(urlObj.searchParams.get('id') || '').trim();
+    const format = urlObj.searchParams.get('format') === 'md' ? 'md' : 'html';
+    const rep = listDeliverableReports(pid, 50).find((r) => r.id === id);
+    const file = format === 'md' ? rep?.mdPath : rep?.htmlPath;
+    if (!file || !existsSync(file)) return sendJson(res, 404, { ok: false, error: '未找到报告文件' });
+    res.writeHead(200, { 'Content-Type': format === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
+    return res.end(readFileSync(file));
   }
   const handler = method === 'POST' ? POST_ROUTES[urlObj.pathname] : undefined;
-  if (!handler) {
-    return sendJson(res, 404, { ok: false, error: `未知接口: ${method} ${urlObj.pathname}` });
-  }
+  if (!handler) return sendJson(res, 404, { ok: false, error: `未知接口: ${method} ${urlObj.pathname}` });
   const body = await readJsonBody(req);
   const result = await handler(body);
   return sendJson(res, 200, { ok: true, ...result });
@@ -442,24 +402,15 @@ async function handleApi(req, res, urlObj) {
 function serveStatic(res, pathname) {
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const safeTarget = resolve(PUBLIC_DIR, normalize(rel));
-  if (!safeTarget.startsWith(resolve(PUBLIC_DIR))) {
-    sendJson(res, 403, { ok: false, error: 'Forbidden' });
-    return;
-  }
+  if (!safeTarget.startsWith(resolve(PUBLIC_DIR))) return sendJson(res, 403, { ok: false, error: 'Forbidden' });
   let filePath = safeTarget;
-  if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-    filePath = join(PUBLIC_DIR, 'index.html');
-  }
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) filePath = join(PUBLIC_DIR, 'index.html');
   if (!existsSync(filePath)) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><html><body><h2>GEO 工作台界面尚未构建</h2></body></html>');
-    return;
+    return res.end('<!doctype html><html><body><h2>GEO 工作台界面尚未构建</h2></body></html>');
   }
   const ext = extname(filePath).toLowerCase();
-  res.writeHead(200, {
-    'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
-  });
+  res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' });
   res.end(readFileSync(filePath));
 }
 
@@ -468,14 +419,8 @@ export function startHttpServer(port = defaultPort()) {
   const server = http.createServer(async (req, res) => {
     try {
       const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
-      if (urlObj.pathname === '/health') {
-        sendJson(res, 200, { ok: true, service: 'cizhenyu-geo', pid: process.pid, port, stamp: STAMP });
-        return;
-      }
-      if (urlObj.pathname.startsWith('/api/')) {
-        await handleApi(req, res, urlObj);
-        return;
-      }
+      if (urlObj.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'cizhenyu-geo', pid: process.pid, port, stamp: STAMP });
+      if (urlObj.pathname.startsWith('/api/')) return await handleApi(req, res, urlObj);
       serveStatic(res, urlObj.pathname);
     } catch (err) {
       sendJson(res, 500, { ok: false, error: String(err?.message || err) });
@@ -497,10 +442,7 @@ export function startHttpServer(port = defaultPort()) {
 
 if (process.argv[1]?.endsWith('server.mjs')) {
   startHttpServer().then((srv) => {
-    const shutdown = () => {
-      stopBackgroundScheduler();
-      srv.close(() => process.exit(0));
-    };
+    const shutdown = () => { stopBackgroundScheduler(); srv.close(() => process.exit(0)); };
     process.on('SIGTERM', shutdown);
     process.on('SIGINT', shutdown);
   });

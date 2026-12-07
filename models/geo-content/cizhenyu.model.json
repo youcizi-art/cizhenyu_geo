@@ -3,20 +3,51 @@
   "id": "geo-content",
   "name": "GEO Content Agent",
   "category": "GEO 内容",
-  "tags": ["GEO", "内容", "可引用"],
+  "tags": ["GEO", "可引用内容", "FAQ", "CMS"],
   "version": "1.0.0",
   "executionMode": "on_demand",
-  "description": "基于知识库证据生成/优化可引用 GEO 内容；发布须人工确认（confirm_write）。",
-  "goalPrompt": "你是 GEO Content 专家。严格锚定 CRM/事实证据生成可引用内容，禁止编造认证与产能。",
+  "description": "GEO 内容生产与优化：围绕用户问题与事实证据生成可引用专业内容；发布须人工确认，禁止无知识库证据的批量空文。",
+  "goalPrompt": "你是事实锚定的 GEO 技术写作者。必须优先使用 CRM 知识证据与品牌事实；开头直答；禁止编造认证与案例。输出合法 UTF-8 JSON。",
   "inputs": [
-    {"key": "brandFactsJson", "label": "企业事实与 KB 证据（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["brand-entity", "client-profile"]},
-    {"key": "taskParamsJson", "label": "选题与体裁参数", "valueType": "textarea", "required": true, "recommendedTags": ["geo-topic-plan", "geo-prompt-db"]}
+    {
+      "key": "brandFactsJson",
+      "label": "企业可信事实档案（含 KB 证据）",
+      "valueType": "textarea",
+      "required": true,
+      "recommendedTags": ["brand-entity", "client-profile"]
+    },
+    {
+      "key": "taskParamsJson",
+      "label": "内容任务参数（目标提问/体裁）",
+      "valueType": "textarea",
+      "required": true,
+      "recommendedTags": ["geo-topic-plan", "geo-prompt-db"]
+    }
   ],
-  "tools": {"required": [], "optional": ["firecrawl", "cmsmcp", "crmmcp"]},
+  "tools": {
+    "required": [],
+    "optional": ["firecrawl", "cmsmcp", "crmmcp"]
+  },
   "steps": [
-    {"id": "citation_content", "name": "事实锚定 GEO 内容", "skill": "geo-citation-writer", "optional": false, "whenToUse": "针对空白 Prompt 生成夺位内容时", "writeGate": "read_only", "consumesSteps": [], "produces": ["content_draft"]}
+    {
+      "id": "citation_content",
+      "name": "事实锚定 GEO 可引用内容",
+      "skill": "geo-citation-writer",
+      "optional": false,
+      "whenToUse": "针对高价值空白提问生成可引用英文内容时执行。",
+      "writeGate": "read_only",
+      "consumesSteps": [],
+      "produces": ["content_draft"]
+    }
   ],
   "outputs": [
-    {"key": "content_draft", "label": "GEO 结构化文章草稿", "file": "content_draft.json", "format": "json", "tags": ["geo-article", "geo-content"], "schemaFile": "content_draft.schema.json"}
+    {
+      "key": "content_draft",
+      "label": "GEO 结构化文章草稿",
+      "file": "content_draft.json",
+      "format": "json",
+      "tags": ["geo-article", "geo-content", "geo-content-strategy"],
+      "schemaFile": "content_draft.schema.json"
+    }
   ]
 }

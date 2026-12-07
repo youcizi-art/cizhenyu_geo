@@ -121,12 +121,10 @@ body {
 .gf-avatar {
   width: 32px;
   height: 32px;
-  border-radius: 50%;
-  background: var(--blue-soft);
-  color: var(--blue);
-  font-weight: 700;
-  font-size: 13px;
-  display: flex;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #64748b;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
@@ -423,11 +421,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   color: #6b7280;
   background: #f3f4f6;
   flex-shrink: 0;

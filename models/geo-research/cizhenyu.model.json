@@ -3,23 +3,77 @@
   "id": "geo-research",
   "name": "GEO Research Agent",
   "category": "GEO 研究",
-  "tags": ["GEO", "Prompt研究", "用户意图"],
+  "tags": ["GEO", "Prompt研究", "用户意图", "选题"],
   "version": "1.0.0",
   "executionMode": "on_demand",
-  "description": "研究行业/竞品/Prompt/用户意图：裂变高意图买家提问，产出 Prompt 库、意图分类与选题规划。",
-  "goalPrompt": "你是 GEO Research 专家。严格依据 brandFactsJson 与 taskParamsJson，只执行勾选步骤，结果写入 outputs/，禁止编造未提供的事实。",
+  "description": "用户问题与搜索意图研究：行业关键词、真实 Prompt、采购决策路径、竞品被推荐问题、Prompt 数据库与内容选题规划。",
+  "goalPrompt": "你是资深外贸 B2B GEO 研究专家。严格依据 brandFactsJson 与 taskParamsJson，只执行勾选步骤，输出合法 UTF-8 JSON 到 outputs/，禁止编造未提供的认证或客户案例。",
   "inputs": [
-    {"key": "brandFactsJson", "label": "企业事实档案（JSON）", "valueType": "textarea", "required": true, "recommendedTags": ["client-profile", "brand-entity"]},
-    {"key": "taskParamsJson", "label": "任务参数（JSON）", "valueType": "textarea", "required": false, "recommendedTags": ["keyword-pool"]}
+    {
+      "key": "brandFactsJson",
+      "label": "企业可信事实档案（JSON）",
+      "valueType": "textarea",
+      "required": true,
+      "recommendedTags": ["client-profile", "brand-entity"]
+    },
+    {
+      "key": "taskParamsJson",
+      "label": "研究任务参数（JSON）",
+      "valueType": "textarea",
+      "required": false,
+      "recommendedTags": ["keyword-pool"]
+    }
   ],
-  "tools": {"required": ["dataforseo"], "optional": ["firecrawl", "gsc"]},
+  "tools": {
+    "required": ["dataforseo"],
+    "optional": ["firecrawl", "gsc"]
+  },
   "steps": [
-    {"id": "prompt_fanout", "name": "买家提问裂变", "skill": "geo-prompt-fanout", "optional": false, "whenToUse": "建立或扩充 Prompt 测试集时", "writeGate": "read_only", "consumesSteps": [], "produces": ["prompts_fanout"]},
-    {"id": "intent_topic_plan", "name": "意图分类与选题规划", "skill": "geo-intent-topic", "optional": true, "whenToUse": "需要意图表与内容选题规划时", "writeGate": "read_only", "consumesSteps": ["prompt_fanout"], "produces": ["intent_map", "topic_plan"]}
+    {
+      "id": "prompt_fanout",
+      "name": "海外买家多角色提问裂变",
+      "skill": "geo-prompt-fanout",
+      "optional": true,
+      "whenToUse": "围绕品类与目标国裂变高意图 AI 提问矩阵时勾选。",
+      "writeGate": "read_only",
+      "consumesSteps": [],
+      "produces": ["prompts_fanout"]
+    },
+    {
+      "id": "intent_topic_plan",
+      "name": "意图分类与选题规划",
+      "skill": "geo-intent-topic",
+      "optional": true,
+      "whenToUse": "需要把 Prompt 库映射到意图阶段与内容选题表时勾选。",
+      "writeGate": "read_only",
+      "consumesSteps": ["prompt_fanout"],
+      "produces": ["intent_map", "topic_plan"]
+    }
   ],
   "outputs": [
-    {"key": "prompts_fanout", "label": "Prompt 提问库", "file": "prompts_fanout.json", "format": "json", "tags": ["geo-prompt-db", "geo-prompts"], "schemaFile": "prompts_fanout.schema.json"},
-    {"key": "intent_map", "label": "搜索意图分类表", "file": "intent_map.json", "format": "json", "tags": ["geo-intent-map"], "schemaFile": "intent_map.schema.json"},
-    {"key": "topic_plan", "label": "GEO 内容选题规划", "file": "topic_plan.json", "format": "json", "tags": ["geo-topic-plan"], "schemaFile": "topic_plan.schema.json"}
+    {
+      "key": "prompts_fanout",
+      "label": "Prompt 提问矩阵",
+      "file": "prompts_fanout.json",
+      "format": "json",
+      "tags": ["geo-prompt-db", "geo-prompts"],
+      "schemaFile": "prompts_fanout.schema.json"
+    },
+    {
+      "key": "intent_map",
+      "label": "用户搜索意图分类表",
+      "file": "intent_map.json",
+      "format": "json",
+      "tags": ["geo-intent-map"],
+      "schemaFile": "intent_map.schema.json"
+    },
+    {
+      "key": "topic_plan",
+      "label": "GEO 内容选题规划表",
+      "file": "topic_plan.json",
+      "format": "json",
+      "tags": ["geo-topic-plan"],
+      "schemaFile": "topic_plan.schema.json"
+    }
   ]
 }
