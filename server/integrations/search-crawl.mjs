@@ -150,15 +150,26 @@ export async function refreshSeoAndReferralSnapshot(projectId, options = {}) {
   });
 }
 
+function extractMarkdownText(raw) {
+  return String(
+    raw?.markdown ||
+      raw?.data?.markdown ||
+      raw?.result?.data?.markdown ||
+      raw?.data?.result?.data?.markdown ||
+      raw?.content ||
+      raw?.data?.content ||
+      raw?.text ||
+      ''
+  ).trim();
+}
+
 /**
  * 本地免费 Crawl4AI 优先抓取渲染正文；仅在 Crawl4AI 不可用或失败时才降级到 Firecrawl 兜底
  */
 export async function crawlPageLocalFirst(url, timeoutMs = 18000) {
   try {
-    const raw = unwrapMcpResult(
-      await callMcpTool('crawl4ai', 'crawl_url', { url, mode: 'markdown', max_chars: 12000 }, timeoutMs)
-    );
-    const md = String(raw?.markdown || raw?.content || raw?.text || '').trim();
+    const res = await callMcpTool('crawl4ai', 'crawl_url', { url, mode: 'markdown', max_chars: 12000 }, timeoutMs);
+    const md = extractMarkdownText(res) || extractMarkdownText(unwrapMcpResult(res));
     if (md.length > 30) {
       return { ok: true, engine: 'crawl4ai', markdown: md, error: '' };
     }
@@ -174,8 +185,8 @@ export async function crawlPageLocalFirst(url, timeoutMs = 18000) {
 
 export async function firecrawlScrapeQuiet(url, timeoutMs = 20000) {
   try {
-    const raw = unwrapMcpResult(await callMcpTool('firecrawl', 'firecrawl_scrape', { url, formats: ['markdown'] }, timeoutMs));
-    const md = String(raw?.markdown || raw?.data?.markdown || raw?.content || '');
+    const res = await callMcpTool('firecrawl', 'firecrawl_scrape', { url, formats: ['markdown'] }, timeoutMs);
+    const md = extractMarkdownText(res) || extractMarkdownText(unwrapMcpResult(res));
     return { ok: md.length > 0, markdown: md };
   } catch (err) {
     return { ok: false, markdown: '', error: String(err?.message || err) };

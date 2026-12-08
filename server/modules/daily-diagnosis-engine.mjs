@@ -149,7 +149,19 @@ export async function runDailyDiagnosis(projectId, options = {}, onProgress = ()
   const days = Number(options.days) === 28 ? 28 : 7;
   const includePaidDfs = Boolean(options.includePaidDfs);
   const startedAt = performance.now();
-  const profile = getProjectProfile(projectId);
+  const baseProfile = getProjectProfile(projectId);
+  const rawOverrideUrl = String(options.siteUrl || '').trim();
+  const normalizedSiteUrl = (() => {
+    const target = rawOverrideUrl || baseProfile.siteUrl || '';
+    if (!target) return '';
+    try {
+      const u = new URL(/^https?:\/\//i.test(target) ? target : `https://${target}`);
+      return u.origin;
+    } catch {
+      return target;
+    }
+  })();
+  const profile = { ...baseProfile, siteUrl: normalizedSiteUrl || baseProfile.siteUrl };
 
   const emit = (stage, percent, message, detail = '', status = 'running') => {
     try {

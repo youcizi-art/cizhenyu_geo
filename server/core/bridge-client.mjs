@@ -2,6 +2,7 @@
  * Deploy 本机能力桥（127.0.0.1:13991）客户端封装
  * 负责读取 Deploy 真实运营项目、同步项目工件池、调用 MCP 工具及无头编排随包业务模型。
  */
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -253,16 +254,99 @@ export async function upsertProjectArtifact(payload) {
 }
 
 /**
- * 调用已安装在磁帧鱼工具箱中的任意 MCP 工具（如 dataforseo / firecrawl / cmsmcp）
+ * 兜底直连本地异步 MCP（如 ga-mcp / google-ads）：
+ * 当当前运行中的旧版 Deploy 客户端因过早关闭 stdin 返回 -32000 Connection closed 时，
+ * 保持 stdin 开启直至收到 tools/call 响应，确保 GA4 与 Google Ads 立即可用。
+ */
+function callLocalStdioMcpFallback(toolId, mcpToolName, args, timeoutMs = 30000) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const sysRoot = String(process.env.CIZHENYU_SYSTEM_ROOT || '').trim() || readPersistedSystemRoot();
+    if (!sysRoot) return rejectPromise(new Error('未定位到 systemRoot，无法执行本地 MCP 兜底'));
+    const scriptDir = join(sysRoot, 'scripts', toolId);
+    const launcher = join(scriptDir, 'mcp_launcher.py');
+    const venvPy = process.platform === 'win32'
+      ? join(scriptDir, '.venv', 'Scripts', 'python.exe')
+      : join(scriptDir, '.venv', 'bin', 'python');
+    const pyBin = existsSync(venvPy) ? venvPy : 'python';
+    if (!existsSync(launcher)) return rejectPromise(new Error(`未找到本地 MCP 入口：${launcher}`));
+
+    const authDir = join(sysRoot, 'credentials');
+    const child = spawn(pyBin, [launcher], {
+      cwd: scriptDir,
+      windowsHide: true,
+      env: {
+        ...process.env,
+        PYTHONUTF8: '1',
+        CIZHENYU_AUTH_DIR: authDir,
+        SEOGEO_AUTH_DIR: authDir,
+        GOOGLE_ADS_CONFIGURATION_FILE_PATH: existsSync(join(authDir, 'google-ads.yaml'))
+          ? join(authDir, 'google-ads.yaml')
+          : join(scriptDir, 'google-ads.yaml'),
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    let settled = false;
+    let buf = '';
+    const finish = (err, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child.stdin?.end(); } catch { /* ignore */ }
+      try { child.kill(); } catch { /* ignore */ }
+      if (err) rejectPromise(err);
+      else resolvePromise(val);
+    };
+
+    const timer = setTimeout(() => finish(new Error(`本地调用 ${toolId}.${mcpToolName} 超时`)), timeoutMs);
+    child.on('error', (err) => finish(err));
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buf += chunk;
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{')) continue;
+        try {
+          const msg = JSON.parse(trimmed);
+          if (msg.id === 2) {
+            if (msg.error) return finish(new Error(`MCP RPC 错误: ${JSON.stringify(msg.error)}`));
+            return finish(null, { ok: true, data: msg.result, rawResult: msg.result });
+          }
+        } catch {
+          // 忽略非 JSON 日志行
+        }
+      }
+    });
+    child.on('close', () => finish(new Error(`${toolId} MCP 进程已退出且未返回结果`)));
+
+    const payload = [
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'cizhenyu-geo', version: '2.0.0' } } }),
+      JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} }),
+      JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: mcpToolName, arguments: args || {} } }),
+    ].join('\n') + '\n';
+    child.stdin.write(payload);
+  });
+}
+
+/**
+ * 调用已安装在磁帧鱼工具箱中的任意 MCP 工具（如 dataforseo / gsc / ga-mcp / google-ads / crawl4ai）
  */
 export async function callMcpTool(toolId, mcpTool, args = {}, timeoutMs = 45000) {
-  // 同时传 toolName 与 mcpTool，兼容 Deploy 桥字段约定
-  return requestBridge(
-    'POST',
-    '/v1/tools/call',
-    { toolId, toolName: mcpTool, mcpTool, arguments: args },
-    timeoutMs,
-  );
+  try {
+    return await requestBridge(
+      'POST',
+      '/v1/tools/call',
+      { toolId, toolName: mcpTool, mcpTool, arguments: args },
+      timeoutMs,
+    );
+  } catch (err) {
+    if (String(err?.message || '').includes('Connection closed')) {
+      return callLocalStdioMcpFallback(toolId, mcpTool, args, timeoutMs);
+    }
+    throw err;
+  }
 }
 
 export async function startBizModelRun(payload) {

@@ -437,7 +437,7 @@ const POST_ROUTES = {
       maxPages: body.maxPages,
     }),
   '/api/diagnosis/daily/run': async (body) =>
-    runDailyDiagnosis(requireProjectId(body), { days: body.days, includePaidDfs: Boolean(body.includePaidDfs) }),
+    runDailyDiagnosis(requireProjectId(body), { siteUrl: body.url || body.siteUrl || '', days: body.days, includePaidDfs: Boolean(body.includePaidDfs) }),
   '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
   '/api/reports/save-as': async (body) => saveReportWithDialog(requireProjectId(body), String(body.id || ''), body.format === 'md' ? 'md' : 'html'),
   '/api/reports/reveal': async (body) => { revealLocalFileInExplorer(String(body.filePath || '')); return {}; },
@@ -466,6 +466,7 @@ async function handleApi(req, res, urlObj) {
   }
   if (method === 'GET' && urlObj.pathname === '/api/diagnosis/daily/stream') {
     const pid = String(urlObj.searchParams.get('projectId') || '').trim();
+    const targetUrl = String(urlObj.searchParams.get('url') || '').trim();
     const days = Number(urlObj.searchParams.get('days')) === 28 ? 28 : 7;
     const includePaidDfs = urlObj.searchParams.get('includePaidDfs') === '1' || urlObj.searchParams.get('includePaidDfs') === 'true';
     res.writeHead(200, {
@@ -482,7 +483,7 @@ async function handleApi(req, res, urlObj) {
       return res.end();
     }
     try {
-      const result = await runDailyDiagnosis(pid, { days, includePaidDfs }, (step) => sendEvent('step', step));
+      const result = await runDailyDiagnosis(pid, { siteUrl: targetUrl, days, includePaidDfs }, (step) => sendEvent('step', step));
       sendEvent('done', result);
     } catch (err) {
       sendEvent('diag_error', { error: String(err?.message || err) });

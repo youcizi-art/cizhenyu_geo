@@ -5,8 +5,8 @@
  * 3. 严禁编造 URL：返回结果会与本次真实抓取的候选 URL 集合交叉校验。
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { getBridgeContextSafe } from '../core/bridge-client.mjs';
 import { ROOT } from '../core/paths.mjs';
@@ -51,17 +51,42 @@ async function resolveAgentsRoots() {
   return [...roots].filter((d) => existsSync(d));
 }
 
+function buildDshNoMcpPatchFile(dshHome) {
+  const patchSrc = join(dshHome, 'profiles', 'headless', 'cordis.patch.yml');
+  if (!existsSync(patchSrc)) return '';
+  try {
+    const raw = readFileSync(patchSrc, 'utf8');
+    const mcpIds = [...new Set([...raw.matchAll(/^\s*-\s*id:\s*(mcp-[^\s#]+)/gm)].map((m) => m[1].trim()))];
+    if (!mcpIds.length) return '';
+    const yaml = mcpIds.map((id) => `- id: ${id}\n  disabled: true`).join('\n') + '\n';
+    const out = join(tmpdir(), `cizhenyu-dsh-nomcp-${process.pid}-${Date.now()}.yml`);
+    writeFileSync(out, yaml, 'utf8');
+    return out;
+  } catch {
+    return '';
+  }
+}
+
 function findDshRunner(agentsRoots) {
   for (const root of agentsRoots) {
     const dir = join(root, 'dsh_agent');
     const home = join(dir, 'home');
     const jsEntry = join(dir, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
     if (existsSync(jsEntry)) {
+      const noMcpPatch = buildDshNoMcpPatchFile(home);
+      const prefixArgs = [jsEntry, '--profile', 'headless'];
+      if (noMcpPatch) prefixArgs.push('--patch', noMcpPatch);
+      prefixArgs.push('--json', '--approval-policy', 'never');
       return {
         engine: 'dsh',
         cmd: process.execPath,
-        prefixArgs: [jsEntry, '--profile', 'headless', '--json', '--approval-policy', 'never'],
+        prefixArgs,
         env: { ...process.env, DSH_HOME: home },
+        cleanup: () => {
+          if (noMcpPatch && existsSync(noMcpPatch)) {
+            try { unlinkSync(noMcpPatch); } catch { /* ignore */ }
+          }
+        },
       };
     }
   }
@@ -209,36 +234,40 @@ export async function classifySiteTemplatesWithAgentCli(siteSummary, validUrlSet
   }
 
   const errors = [];
-  for (const runner of runners) {
-    const res = await runCliProcess(runner.cmd, [...runner.prefixArgs, prompt], runner.env, 55000);
-    if (!res.ok) {
-      errors.push(`${runner.engine}: ${res.error || '调用失败'}`);
-      continue;
+  try {
+    for (const runner of runners) {
+      const res = await runCliProcess(runner.cmd, [...runner.prefixArgs, prompt], runner.env, 55000);
+      if (!res.ok) {
+        errors.push(`${runner.engine}: ${res.error || '调用失败'}`);
+        continue;
+      }
+      const mergedText = extractTextFromCliStdout(res.stdout);
+      const parsed = parseJsonObjectFromText(mergedText);
+      if (!parsed || !Array.isArray(parsed.templates)) {
+        errors.push(`${runner.engine}: 返回内容未包含合法 JSON 模板清单`);
+        continue;
+      }
+      const allowedTypes = new Set(['home', 'category', 'product', 'blog_index', 'article', 'about', 'faq_contact']);
+      const verified = parsed.templates
+        .filter((t) => t && allowedTypes.has(String(t.templateType)) && validUrlSet.has(String(t.url || '').trim()))
+        .map((t) => ({
+          templateType: String(t.templateType),
+          url: String(t.url).trim(),
+          reason: String(t.reason || `${runner.engine} Agent 语义归类`),
+        }));
+      if (verified.length > 0) {
+        return {
+          ok: true,
+          engine: runner.engine,
+          siteType: String(parsed.siteType || '').trim(),
+          templates: verified,
+          reason: `已由 ${runner.engine} Agent 完成站点模板语义复核（确认 ${verified.length} 个代表页）`,
+        };
+      }
+      errors.push(`${runner.engine}: 未匹配到候选池内的有效代表页`);
     }
-    const mergedText = extractTextFromCliStdout(res.stdout);
-    const parsed = parseJsonObjectFromText(mergedText);
-    if (!parsed || !Array.isArray(parsed.templates)) {
-      errors.push(`${runner.engine}: 返回内容未包含合法 JSON 模板清单`);
-      continue;
-    }
-    const allowedTypes = new Set(['home', 'category', 'product', 'blog_index', 'article', 'about', 'faq_contact']);
-    const verified = parsed.templates
-      .filter((t) => t && allowedTypes.has(String(t.templateType)) && validUrlSet.has(String(t.url || '').trim()))
-      .map((t) => ({
-        templateType: String(t.templateType),
-        url: String(t.url).trim(),
-        reason: String(t.reason || `${runner.engine} Agent 语义归类`),
-      }));
-    if (verified.length > 0) {
-      return {
-        ok: true,
-        engine: runner.engine,
-        siteType: String(parsed.siteType || '').trim(),
-        templates: verified,
-        reason: `已由 ${runner.engine} Agent 完成站点模板语义复核（确认 ${verified.length} 个代表页）`,
-      };
-    }
-    errors.push(`${runner.engine}: 未匹配到候选池内的有效代表页`);
+  } finally {
+    for (const r of runners) r.cleanup?.();
   }
 
   return {

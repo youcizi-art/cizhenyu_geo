@@ -274,9 +274,9 @@ export async function probeGa4Daily(profile, days = 7) {
 
 export async function probeGoogleAdsDaily(days = 7) {
   try {
-    const custRaw = unwrapMcpResult(await callMcpTool('google-ads', 'list_accessible_customers', {}, 25000));
-    const ids = Array.isArray(custRaw?.resource_names || custRaw?.customers || custRaw)
-      ? (custRaw.resource_names || custRaw.customers || custRaw).map((x) => String(x).replace(/^customers\//, ''))
+    const custRaw = unwrapMcpResult(await callMcpTool('google-ads', 'customers_list_accessible_customers', {}, 25000));
+    const ids = Array.isArray(custRaw?.result || custRaw?.resource_names || custRaw?.customers || custRaw)
+      ? (custRaw.result || custRaw.resource_names || custRaw.customers || custRaw).map((x) => String(x).replace(/^customers\//, ''))
       : [];
     if (!ids.length) {
       return { id: 'ads', name: 'Google Ads MCP', status: 'unconfigured', summary: '未检测到可访问的 Google Ads 账户', data: null };
@@ -286,7 +286,7 @@ export async function probeGoogleAdsDaily(days = 7) {
     const rep = unwrapMcpResult(
       await callMcpTool(
         'google-ads',
-        'search',
+        'search_search',
         {
           customer_id: customerId,
           resource: 'search_term_view',
@@ -297,7 +297,7 @@ export async function probeGoogleAdsDaily(days = 7) {
         30000
       )
     );
-    const rows = Array.isArray(rep?.results || rep?.rows || rep) ? (rep.results || rep.rows || rep) : [];
+    const rows = Array.isArray(rep?.result || rep?.results || rep?.rows || rep) ? (rep.result || rep.results || rep.rows || rep) : [];
     const terms = rows.map((r) => ({
       term: String(r?.search_term_view?.search_term || r?.searchTermView?.searchTerm || ''),
       clicks: Number(r?.metrics?.clicks || 0),

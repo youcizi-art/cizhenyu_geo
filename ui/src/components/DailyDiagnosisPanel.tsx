@@ -1,16 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { geoApi } from '../api/geoApi';
 import type { DailyDiagnosisReport, DiagnosisProgressStep, TabKey, WorkspaceSnapshot } from '../types/geo';
 import { DiagnosisScanner } from './DiagnosisScanner';
 
 interface DailyDiagnosisPanelProps {
   workspace: WorkspaceSnapshot;
+  running: boolean;
+  scanTarget: string;
+  steps: DiagnosisProgressStep[];
+  active: { id?: string; data: DailyDiagnosisReport } | null;
+  onSelectReport: (item: { id?: string; data: DailyDiagnosisReport } | null) => void;
   onNavigate: (tab: TabKey) => void;
   onCompleted: () => void;
   onNotify: (type: 'ok' | 'err', text: string) => void;
+  onExportSaved: (filePath: string) => void;
 }
 
-function isDailyPayload(p: unknown): p is DailyDiagnosisReport {
+export function isDailyPayload(p: unknown): p is DailyDiagnosisReport {
   return Boolean(p && typeof p === 'object' && Array.isArray((p as DailyDiagnosisReport).sources));
 }
 
@@ -27,18 +33,22 @@ function alertStyle(level: 'red' | 'yellow' | 'green'): { cls: string; label: st
 }
 
 /**
- * 多源日常运营诊断面板（直连 Deploy 工具箱：GSC / Bing / GA4 / Google Ads / GEO / Crawl4AI 优先）
+ * 多源日常运营诊断结果与历史记录视图（共用顶部网址输入头部）
  */
-export function DailyDiagnosisPanel({ workspace, onNavigate, onCompleted, onNotify }: DailyDiagnosisPanelProps) {
+export function DailyDiagnosisPanel({
+  workspace,
+  running,
+  scanTarget,
+  steps,
+  active,
+  onSelectReport,
+  onNavigate,
+  onCompleted,
+  onNotify,
+  onExportSaved,
+}: DailyDiagnosisPanelProps) {
   const { projectId, profile, reports } = workspace;
-  const [days, setDays] = useState<7 | 28>(7);
-  const [includePaidDfs, setIncludePaidDfs] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [steps, setSteps] = useState<DiagnosisProgressStep[]>([]);
-  const [active, setActive] = useState<{ id?: string; data: DailyDiagnosisReport } | null>(null);
-  const [exportPath, setExportPath] = useState('');
   const [deletingId, setDeletingId] = useState('');
-  const esRef = useRef<EventSource | null>(null);
 
   const history = useMemo(
     () => reports.filter((r) => r.reportType === 'daily_diagnosis' && isDailyPayload(r.payload)),
@@ -46,68 +56,16 @@ export function DailyDiagnosisPanel({ workspace, onNavigate, onCompleted, onNoti
   );
 
   useEffect(() => {
-    const latest = history[0];
-    setActive(latest && isDailyPayload(latest.payload) ? { id: latest.id, data: latest.payload } : null);
+    if (!active && history[0] && isDailyPayload(history[0].payload)) {
+      onSelectReport({ id: history[0].id, data: history[0].payload });
+    }
   }, [projectId]);
-
-  useEffect(() => () => esRef.current?.close(), []);
-
-  const handleRun = () => {
-    esRef.current?.close();
-    setRunning(true);
-    setSteps([]);
-    const es = new EventSource(geoApi.dailyDiagnosisStreamUrl(projectId, { days, includePaidDfs }));
-    esRef.current = es;
-
-    es.addEventListener('step', (evt) => {
-      try {
-        const st = JSON.parse((evt as MessageEvent).data) as DiagnosisProgressStep;
-        setSteps((prev) => [...prev, st]);
-      } catch {
-        // ignore
-      }
-    });
-
-    es.addEventListener('done', (evt) => {
-      es.close();
-      esRef.current = null;
-      setRunning(false);
-      try {
-        const res = JSON.parse((evt as MessageEvent).data) as { reportId?: string; report: DailyDiagnosisReport };
-        setActive({ id: res.reportId, data: res.report });
-        onNotify('ok', `日常诊断完成：红灯 ${res.report.summary.redCount} 项 · 黄灯 ${res.report.summary.yellowCount} 项`);
-        onCompleted();
-      } catch {
-        onNotify('err', '日常诊断结果解析失败');
-      }
-    });
-
-    es.addEventListener('diag_error', (evt) => {
-      es.close();
-      esRef.current = null;
-      setRunning(false);
-      try {
-        const err = JSON.parse((evt as MessageEvent).data) as { error?: string };
-        onNotify('err', err.error || '日常诊断执行失败');
-      } catch {
-        onNotify('err', '日常诊断执行失败');
-      }
-    });
-
-    es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) return;
-      es.close();
-      esRef.current = null;
-      setRunning(false);
-      onNotify('err', '日常诊断连接中断，请检查本地服务状态');
-    };
-  };
 
   const handleExport = async (reportId: string, format: 'html' | 'md', title: string) => {
     try {
       const res = await geoApi.downloadReport(projectId, reportId, format, title);
       if (res.cancelled) return;
-      setExportPath(res.filePath);
+      onExportSaved(res.filePath);
       onNotify('ok', `日常报告已保存至：${res.filePath}`);
     } catch (err) {
       onNotify('err', String((err as Error)?.message || err));
@@ -121,7 +79,7 @@ export function DailyDiagnosisPanel({ workspace, onNavigate, onCompleted, onNoti
       await geoApi.deleteReport(projectId, id);
       if (active?.id === id) {
         const next = history.find((r) => r.id !== id);
-        setActive(next && isDailyPayload(next.payload) ? { id: next.id, data: next.payload } : null);
+        onSelectReport(next && isDailyPayload(next.payload) ? { id: next.id, data: next.payload } : null);
       }
       onNotify('ok', '已删除该条日常诊断记录');
       onCompleted();
@@ -134,51 +92,16 @@ export function DailyDiagnosisPanel({ workspace, onNavigate, onCompleted, onNoti
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <section className="dx-hero" style={{ padding: '28px 34px' }}>
-        <div className="dx-hero-eyebrow">直连 Deploy 工具箱 · 6 大真实运营数据源</div>
-        <h1 className="dx-hero-title">GEO + SEO 日常运营诊断</h1>
-        <p className="dx-hero-sub">
-          一键并行巡检 GSC、Bing Webmaster、GA4、Google Ads、本地 GEO 监测与 Crawl4AI 现网渲染（Firecrawl 仅兜底），自动识别流量异动、AI 引流、高流量零转化页与高转化反哺词。
-        </p>
+      {running ? <DiagnosisScanner targetUrl={scanTarget} steps={steps} /> : null}
 
-        <div className="gf-between" style={{ gap: 14 }}>
-          <div className="gf-row" style={{ gap: 14 }}>
-            <div className="dx-seg" role="radiogroup" aria-label="对比周期">
-              <button type="button" className={`dx-seg-btn ${days === 7 ? 'active' : ''}`} disabled={running} onClick={() => setDays(7)}>
-                近 7 天对比
-              </button>
-              <button type="button" className={`dx-seg-btn ${days === 28 ? 'active' : ''}`} disabled={running} onClick={() => setDays(28)}>
-                近 28 天对比
-              </button>
-            </div>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer' }}>
-              <input type="checkbox" checked={includePaidDfs} disabled={running} onChange={(e) => setIncludePaidDfs(e.target.checked)} />
-              <span>含 DataForSEO AI 抽检（按量计费，默认免费档关闭）</span>
-            </label>
-          </div>
-
-          <button type="button" className="dx-start-btn" disabled={running} onClick={handleRun}>
-            {running ? '正在多源巡检…' : '开始日常诊断'}
-          </button>
-        </div>
-      </section>
-
-      {exportPath ? (
-        <div className="dx-card" style={{ padding: '12px 18px', background: '#f0fdf4', borderColor: '#bbf7d0' }}>
-          <div className="gf-between">
-            <div style={{ fontSize: 13, color: '#166534', wordBreak: 'break-all' }}>
-              <strong>✓ 已保存至：</strong>
-              <span style={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>{exportPath}</span>
-            </div>
-            <div className="gf-row" style={{ gap: 8 }}>
-              <button type="button" className="gf-btn sm primary" onClick={() => void geoApi.revealReportFile(exportPath)}>打开所在文件夹</button>
-              <button type="button" className="gf-btn sm" onClick={() => setExportPath('')}>关闭</button>
-            </div>
-          </div>
+      {!running && !active ? (
+        <div className="dx-card" style={{ textAlign: 'center', padding: '52px 24px' }}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入主站网址并点击「开始日常诊断」</h3>
+          <p className="gf-help" style={{ maxWidth: 560, margin: '0 auto', fontSize: 13.5, lineHeight: 1.65 }}>
+            系统将自动提取主站域名，并行直连 Deploy 工具箱中的 GSC、Bing Webmaster、GA4、Google Ads、本地 GEO 监测与本地 Crawl4AI，生成红黄绿告警与今日待办。
+          </p>
         </div>
       ) : null}
-
-      {running ? <DiagnosisScanner targetUrl={`${profile.brandName || profile.siteUrl || '当前项目'}（近 ${days} 天多源巡检）`} steps={steps} /> : null}
 
       {!running && active ? (
         <>
@@ -189,7 +112,7 @@ export function DailyDiagnosisPanel({ workspace, onNavigate, onCompleted, onNoti
                 <span className="gf-pill warn">波动关注 {active.data.summary.yellowCount}</span>
                 <span className="gf-pill ok">正常达标 {active.data.summary.greenCount}</span>
                 <span style={{ fontSize: 12.5, color: '#64748b' }}>
-                  已接入 {active.data.summary.connectedCount}/{active.data.summary.totalSources} 个数据源 · {new Date(active.data.createdAt).toLocaleString()}
+                  目标：{active.data.siteUrl || profile.siteUrl} · 已接入 {active.data.summary.connectedCount}/{active.data.summary.totalSources} 个数据源 · {new Date(active.data.createdAt).toLocaleString()}
                 </span>
               </div>
               {active.id ? (
@@ -223,7 +146,7 @@ export function DailyDiagnosisPanel({ workspace, onNavigate, onCompleted, onNoti
               </div>
             </div>
             {active.data.alerts.length === 0 ? (
-              <p className="gf-help">本次已接入数据源未发现高危异常。若部分工具显示“未配置”，请在磁帧鱼工具箱完成授权后重跑。</p>
+              <p className="gf-help">本次已接入数据源未发现高危异常。</p>
             ) : (
               <div className="dx-rec-list">
                 {active.data.alerts.map((a, idx) => {
@@ -308,7 +231,7 @@ export function DailyDiagnosisPanel({ workspace, onNavigate, onCompleted, onNoti
                         {isCur ? (
                           <span className="dx-current-badge">当前查看</span>
                         ) : (
-                          <button type="button" className="gf-btn sm" onClick={() => { if (isDailyPayload(r.payload)) setActive({ id: r.id, data: r.payload }); }}>
+                          <button type="button" className="gf-btn sm" onClick={() => { if (isDailyPayload(r.payload)) onSelectReport({ id: r.id, data: r.payload }); }}>
                             查看
                           </button>
                         )}

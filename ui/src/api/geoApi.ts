@@ -81,10 +81,11 @@ export const geoApi = {
     const force = opts?.forceAgent ? '&forceAgent=1' : '';
     return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}&mode=${mode}${force}`;
   },
-  dailyDiagnosisStreamUrl(projectId: string, opts?: { days?: 7 | 28; includePaidDfs?: boolean }) {
+  dailyDiagnosisStreamUrl(projectId: string, opts?: { url?: string; days?: 7 | 28; includePaidDfs?: boolean }) {
     const days = opts?.days === 28 ? 28 : 7;
     const paid = opts?.includePaidDfs ? '&includePaidDfs=1' : '';
-    return `/api/diagnosis/daily/stream?projectId=${encodeURIComponent(projectId)}&days=${days}${paid}`;
+    const u = opts?.url ? `&url=${encodeURIComponent(opts.url)}` : '';
+    return `/api/diagnosis/daily/stream?projectId=${encodeURIComponent(projectId)}&days=${days}${paid}${u}`;
   },
   runSiteDiagnosis(projectId: string, url: string, opts?: { mode?: 'site' | 'single'; forceAgent?: boolean }) {
     return post<{ reportId: string; report: Record<string, unknown> }>('/api/diagnosis/run', {
