@@ -2,7 +2,7 @@
  * Deploy 本机能力桥（127.0.0.1:13991）客户端封装
  * 负责读取 Deploy 真实运营项目、同步项目工件池、调用 MCP 工具及无头编排随包业务模型。
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -256,17 +256,39 @@ export async function upsertProjectArtifact(payload) {
   return requestBridge('POST', '/v1/projects/artifacts/upsert', payload);
 }
 
+function detectWindowsSystemProxy() {
+  if (process.platform !== 'win32') return '';
+  if (process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy) return '';
+  try {
+    const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+    const enableOut = execFileSync('reg.exe', ['query', key, '/v', 'ProxyEnable'], { encoding: 'utf8', windowsHide: true, timeout: 2000 });
+    if (!enableOut.includes('0x1')) return '';
+    const srvOut = execFileSync('reg.exe', ['query', key, '/v', 'ProxyServer'], { encoding: 'utf8', windowsHide: true, timeout: 2000 });
+    const line = srvOut.split(/\r?\n/).find((l) => l.includes('ProxyServer')) || '';
+    const raw = (line.split('REG_SZ')[1] || '').trim();
+    if (!raw) return '';
+    const picked = raw.includes('=')
+      ? (raw.split(';').map((s) => s.trim()).find((s) => s.startsWith('https=') || s.startsWith('http=')) || raw).replace(/^https?=/i, '').trim()
+      : raw;
+    return /^(?:https?|socks\d?):\/\//i.test(picked) ? picked : `http://${picked}`;
+  } catch {
+    return '';
+  }
+}
+
 /**
- * 兜底直连本地异步 MCP（如 ga-mcp / google-ads）：
- * 当当前运行中的旧版 Deploy 客户端因过早关闭 stdin 返回 -32000 Connection closed 时，
- * 保持 stdin 开启直至收到 tools/call 响应，确保 GA4 与 Google Ads 立即可用。
+ * 兜底直连本地 MCP（如 ga-mcp / google-ads / gsc）：
+ * 1. 当旧版 Deploy 客户端因过早关闭 stdin 返回 -32000 Connection closed 时，保持 stdin 开启直至收到响应；
+ * 2. 当旧版 Deploy 未向 Python gRPC/urllib 子进程注入 Windows 系统代理导致 503 UNAVAILABLE / SSL EOF 时，自动读取系统代理并注入。
  */
 function callLocalStdioMcpFallback(toolId, mcpToolName, args, timeoutMs = 30000) {
   return new Promise((resolvePromise, rejectPromise) => {
     const sysRoot = String(process.env.CIZHENYU_SYSTEM_ROOT || '').trim() || readPersistedSystemRoot();
     if (!sysRoot) return rejectPromise(new Error('未定位到 systemRoot，无法执行本地 MCP 兜底'));
     const scriptDir = join(sysRoot, 'scripts', toolId);
-    const launcher = join(scriptDir, 'mcp_launcher.py');
+    const launcher = existsSync(join(scriptDir, 'mcp_launcher.py'))
+      ? join(scriptDir, 'mcp_launcher.py')
+      : join(scriptDir, 'server.py');
     const venvPy = process.platform === 'win32'
       ? join(scriptDir, '.venv', 'Scripts', 'python.exe')
       : join(scriptDir, '.venv', 'bin', 'python');
@@ -274,11 +296,23 @@ function callLocalStdioMcpFallback(toolId, mcpToolName, args, timeoutMs = 30000)
     if (!existsSync(launcher)) return rejectPromise(new Error(`未找到本地 MCP 入口：${launcher}`));
 
     const authDir = join(sysRoot, 'credentials');
+    const sysProxy = detectWindowsSystemProxy();
+    const proxyEnv = sysProxy
+      ? {
+          HTTP_PROXY: sysProxy,
+          HTTPS_PROXY: sysProxy,
+          http_proxy: sysProxy,
+          https_proxy: sysProxy,
+          NO_PROXY: 'localhost,127.0.0.1,::1',
+          no_proxy: 'localhost,127.0.0.1,::1',
+        }
+      : {};
     const child = spawn(pyBin, [launcher], {
       cwd: scriptDir,
       windowsHide: true,
       env: {
         ...process.env,
+        ...proxyEnv,
         PYTHONUTF8: '1',
         CIZHENYU_AUTH_DIR: authDir,
         SEOGEO_AUTH_DIR: authDir,
@@ -345,14 +379,21 @@ function callLocalStdioMcpFallback(toolId, mcpToolName, args, timeoutMs = 30000)
  */
 export async function callMcpTool(toolId, mcpTool, args = {}, timeoutMs = 45000) {
   try {
-    return await requestBridge(
+    const res = await requestBridge(
       'POST',
       '/v1/tools/call',
       { toolId, toolName: mcpTool, mcpTool, arguments: args },
       timeoutMs,
     );
+    // 兼容旧版 Deploy 桥接（历史工具内部 ok:false 时外层可能仍返回 ok:true）
+    const innerErr = String(res?.data?.error || res?.error || '');
+    if (res?.data?.ok === false && /UNEXPECTED_EOF_WHILE_READING|UNAVAILABLE|Handshake read failed/i.test(innerErr)) {
+      return callLocalStdioMcpFallback(toolId, mcpTool, args, timeoutMs);
+    }
+    return res;
   } catch (err) {
-    if (String(err?.message || '').includes('Connection closed')) {
+    const msg = String(err?.message || '');
+    if (/Connection closed|UNAVAILABLE|Handshake read failed|UNEXPECTED_EOF_WHILE_READING/i.test(msg)) {
       return callLocalStdioMcpFallback(toolId, mcpTool, args, timeoutMs);
     }
     throw err;

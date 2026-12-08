@@ -282,17 +282,47 @@ export async function probeGoogleAdsDaily(days = 7) {
       return { id: 'ads', name: 'Google Ads MCP', status: 'unconfigured', summary: '未检测到可访问的 Google Ads 账户', data: null };
     }
     const during = days >= 28 ? 'LAST_30_DAYS' : 'LAST_7_DAYS';
+    // 先把可访问账号展开：若为 MCC 经理账号，自动查询其下非经理子客户账号并携带 login_customer_id
+    const queryTargets = [];
+    for (const cid of ids.slice(0, 4)) {
+      queryTargets.push({ customerId: cid, loginCustomerId: undefined });
+      try {
+        const subRaw = unwrapMcpResult(
+          await callMcpTool(
+            'google-ads',
+            'search_search',
+            {
+              customer_id: cid,
+              resource: 'customer_client',
+              fields: ['customer_client.id', 'customer_client.manager', 'customer_client.status'],
+              conditions: ['customer_client.manager = FALSE'],
+              limit: 10,
+            },
+            20000
+          )
+        );
+        const subRows = Array.isArray(subRaw?.result || subRaw?.results || subRaw) ? (subRaw.result || subRaw.results || subRaw) : [];
+        for (const r of subRows) {
+          const subId = String(r?.['customer_client.id'] || r?.customer_client?.id || r?.customerClient?.id || '').trim();
+          if (subId && subId !== cid) queryTargets.unshift({ customerId: subId, loginCustomerId: cid });
+        }
+      } catch {
+        // 非经理账号查 customer_client 失败时忽略，直接用自身查询
+      }
+    }
+
     let customerId = ids[0];
     let rep = null;
     let lastErr = '';
-    for (const cid of ids.slice(0, 4)) {
+    for (const target of queryTargets.slice(0, 6)) {
       try {
         rep = unwrapMcpResult(
           await callMcpTool(
             'google-ads',
             'search_search',
             {
-              customer_id: cid,
+              customer_id: target.customerId,
+              ...(target.loginCustomerId ? { login_customer_id: target.loginCustomerId } : {}),
               resource: 'search_term_view',
               fields: ['search_term_view.search_term', 'metrics.clicks', 'metrics.impressions', 'metrics.conversions', 'metrics.cost_micros'],
               conditions: [`segments.date DURING ${during}`, 'metrics.clicks > 0'],
@@ -301,7 +331,7 @@ export async function probeGoogleAdsDaily(days = 7) {
             30000
           )
         );
-        customerId = cid;
+        customerId = target.customerId;
         break;
       } catch (e) {
         lastErr = String(e?.message || e);
