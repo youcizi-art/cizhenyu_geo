@@ -150,7 +150,10 @@ async function requestBridge(method, path, body = undefined, timeoutMs = 25000) 
       continue;
     }
     if (status >= 400 || data?.ok === false) {
-      throw new Error(data?.message || data?.error || `磁帧鱼客户端请求失败 (${status})`);
+      const mcpErrText = Array.isArray(data?.rawResult?.content)
+        ? data.rawResult.content.find((c) => c?.type === 'text')?.text
+        : '';
+      throw new Error(data?.message || data?.error || mcpErrText || `磁帧鱼客户端请求失败 (${status})`);
     }
     lastGoodAuth = auth;
     return data;
@@ -312,7 +315,14 @@ function callLocalStdioMcpFallback(toolId, mcpToolName, args, timeoutMs = 30000)
           const msg = JSON.parse(trimmed);
           if (msg.id === 2) {
             if (msg.error) return finish(new Error(`MCP RPC 错误: ${JSON.stringify(msg.error)}`));
-            return finish(null, { ok: true, data: msg.result, rawResult: msg.result });
+            let parsedData = msg.result?.structuredContent?.result ?? msg.result?.structuredContent ?? msg.result;
+            if (parsedData === msg.result && Array.isArray(msg.result?.content)) {
+              const txt = msg.result.content.find((c) => c?.type === 'text')?.text;
+              if (typeof txt === 'string') {
+                try { parsedData = JSON.parse(txt); } catch { parsedData = txt; }
+              }
+            }
+            return finish(null, { ok: true, data: parsedData, rawResult: msg.result });
           }
         } catch {
           // 忽略非 JSON 日志行

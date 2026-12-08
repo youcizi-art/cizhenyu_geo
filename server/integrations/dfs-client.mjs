@@ -38,7 +38,7 @@ export function resolveCountryGeo(country = 'US') {
 }
 
 export function unwrapMcpResult(res) {
-  let raw = res?.result ?? res;
+  let raw = res?.data !== undefined ? res.data : res?.result !== undefined ? res.result : res;
   if (typeof raw === 'string') {
     try {
       raw = JSON.parse(raw);

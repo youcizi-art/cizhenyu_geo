@@ -236,7 +236,9 @@ export async function classifySiteTemplatesWithAgentCli(siteSummary, validUrlSet
   const errors = [];
   try {
     for (const runner of runners) {
-      const res = await runCliProcess(runner.cmd, [...runner.prefixArgs, prompt], runner.env, 55000);
+      // dsh 的 headless profile 配置了 retryPolicy: always，未配置密钥或网络异常时会无限重试，故给 dsh 22s 快速熔断以尽快切到 opencode
+      const timeoutMs = runner.engine === 'dsh' ? 22000 : 45000;
+      const res = await runCliProcess(runner.cmd, [...runner.prefixArgs, prompt], runner.env, timeoutMs);
       if (!res.ok) {
         errors.push(`${runner.engine}: ${res.error || '调用失败'}`);
         continue;

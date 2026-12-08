@@ -281,22 +281,35 @@ export async function probeGoogleAdsDaily(days = 7) {
     if (!ids.length) {
       return { id: 'ads', name: 'Google Ads MCP', status: 'unconfigured', summary: '未检测到可访问的 Google Ads 账户', data: null };
     }
-    const customerId = ids[0];
     const during = days >= 28 ? 'LAST_30_DAYS' : 'LAST_7_DAYS';
-    const rep = unwrapMcpResult(
-      await callMcpTool(
-        'google-ads',
-        'search_search',
-        {
-          customer_id: customerId,
-          resource: 'search_term_view',
-          fields: ['search_term_view.search_term', 'metrics.clicks', 'metrics.impressions', 'metrics.conversions', 'metrics.cost_micros'],
-          conditions: [`segments.date DURING ${during}`, 'metrics.clicks > 0'],
-          limit: 30,
-        },
-        30000
-      )
-    );
+    let customerId = ids[0];
+    let rep = null;
+    let lastErr = '';
+    for (const cid of ids.slice(0, 4)) {
+      try {
+        rep = unwrapMcpResult(
+          await callMcpTool(
+            'google-ads',
+            'search_search',
+            {
+              customer_id: cid,
+              resource: 'search_term_view',
+              fields: ['search_term_view.search_term', 'metrics.clicks', 'metrics.impressions', 'metrics.conversions', 'metrics.cost_micros'],
+              conditions: [`segments.date DURING ${during}`, 'metrics.clicks > 0'],
+              limit: 30,
+            },
+            30000
+          )
+        );
+        customerId = cid;
+        break;
+      } catch (e) {
+        lastErr = String(e?.message || e);
+      }
+    }
+    if (!rep) {
+      return { id: 'ads', name: 'Google Ads MCP', status: 'error', summary: lastErr || '无法查询 Google Ads 搜索词报表', data: null };
+    }
     const rows = Array.isArray(rep?.result || rep?.results || rep?.rows || rep) ? (rep.result || rep.results || rep.rows || rep) : [];
     const terms = rows.map((r) => ({
       term: String(r?.search_term_view?.search_term || r?.searchTermView?.searchTerm || ''),
