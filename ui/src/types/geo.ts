@@ -380,8 +380,14 @@ export interface SiteDiagnosisReport {
   priorityAction: string;
   strengths: string[];
   gaps: string[];
+  coreMetrics?: Array<{ key: string; label: string; score: number; detail: string }>;
   funnel: Array<{ key: string; label: string; score: number; desc: string }>;
-  risks: Array<{ key: string; name: string; score: number; level: 'high' | 'medium' | 'low'; topIssue: string }>;
+  risks: Array<{ key: string; category?: string; name: string; score: number; value?: string; level: 'high' | 'medium' | 'low'; topIssue: string }>;
+  schemaAudit?: {
+    detected: string[];
+    missing: Array<{ type: string; desc: string }>;
+  };
+  roadmap?: Array<{ phase: 'P0' | 'P1' | 'P2'; title: string; summary: string; target: string }>;
   categories: DiagnosisCategory[];
   recommendations: DiagnosisRecommendation[];
   evidence: {
@@ -391,11 +397,16 @@ export interface SiteDiagnosisReport {
     ttfbMs: number;
     htmlSizeKb: number;
     effectiveWords: number;
+    readingMinutes?: number;
+    h1Count?: number;
+    h2Count?: number;
     title: string;
     description: string;
     h1: string;
     htmlLang: string;
     schemaTypes: string[];
+    missingSchemaCount?: number;
+    metaMissing?: string[];
     robotsFound: boolean;
     sitemapFound: boolean;
     llmsFound: boolean;
@@ -403,6 +414,10 @@ export interface SiteDiagnosisReport {
     imgCount: number;
     tableCount: number;
     listCount: number;
+    internalLinks?: number;
+    externalLinks?: number;
+    authorityLinks?: number;
+    socialLinks?: number;
   };
 }
 

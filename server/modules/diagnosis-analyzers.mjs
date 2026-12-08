@@ -5,82 +5,15 @@
  * 4. 结构化数据 (Schema+)  5. GEO 本地化 (Local)      6. 可抓取性 (Crawl)
  * 7. 内容可引用性 (Cite)   8. 社交与展示 (Social)     9. 性能与安全 (Perf)
  */
+import {
+  analyzePageLinks,
+  decodeBasicEntities,
+  extractJsonLd,
+  getMetaContent,
+  hasSchemaType,
+  stripHtml,
+} from './diagnosis-html-parser.mjs';
 import { evaluateRobotsMatrix } from './site-auditor.mjs';
-
-function stripHtml(html) {
-  return String(html || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function decodeBasicEntities(text) {
-  return String(text || '')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .trim();
-}
-
-function getMetaContent(html, attrName, attrValue) {
-  const escaped = attrValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re1 = new RegExp(`<meta[^>]+${attrName}=["']${escaped}["'][^>]+content=["']([^"']*)["'][^>]*>`, 'i');
-  const re2 = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+${attrName}=["']${escaped}["'][^>]*>`, 'i');
-  const m = html.match(re1) || html.match(re2);
-  return m ? decodeBasicEntities(m[1]) : '';
-}
-
-function extractJsonLd(html) {
-  const matches = [...String(html || '').matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
-  const types = new Set();
-  let validCount = 0;
-  let hasDateModified = false;
-  let hasSearchAction = false;
-  let hasPostalAddress = false;
-
-  const visit = (node) => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
-    }
-    if (node['@type']) {
-      (Array.isArray(node['@type']) ? node['@type'] : [node['@type']]).forEach((t) => types.add(String(t)));
-    }
-    if (node.dateModified || node.datePublished) hasDateModified = true;
-    if (node.potentialAction) {
-      const actions = Array.isArray(node.potentialAction) ? node.potentialAction : [node.potentialAction];
-      if (actions.some((a) => String(a?.['@type'] || '').toLowerCase().includes('searchaction'))) hasSearchAction = true;
-    }
-    if (node.address || String(node['@type'] || '').toLowerCase() === 'postaladdress') hasPostalAddress = true;
-    if (Array.isArray(node['@graph'])) visit(node['@graph']);
-    for (const v of Object.values(node)) {
-      if (v && typeof v === 'object') visit(v);
-    }
-  };
-
-  for (const m of matches) {
-    try {
-      const parsed = JSON.parse(m[1].trim());
-      validCount += 1;
-      visit(parsed);
-    } catch {
-      // 忽略语法损坏的 JSON-LD 块
-    }
-  }
-  return { validCount, types: [...types], hasDateModified, hasSearchAction, hasPostalAddress };
-}
-
-function hasSchemaType(types, candidates) {
-  const lower = types.map((t) => t.toLowerCase());
-  return candidates.some((c) => lower.some((t) => t === c.toLowerCase() || t.includes(c.toLowerCase())));
-}
 
 function item(key, label, status, value, tip, priority = 'P1') {
   const score = status === 'pass' ? 100 : status === 'warn' ? 55 : 0;
@@ -301,7 +234,9 @@ export function analyzeSiteDiagnosis(probe) {
   const hasDefinitionPattern = /(?:是什么|是指|定义为|\bis a\b|\bis an\b|\brefers to\b|\bmeans\b)/i.test(plainText);
   const hasStepPattern = /(?:步骤|第一步|流程|方法|step\s*1|how to|guide)/i.test(plainText);
   const hasFaqTextPattern = /(?:常见问题|faq|q\s*[:：]|问\s*[:：]|？|\?)/i.test(plainText) && (html.match(/<h[23][^>]*>[^<]*[?？][^<]*<\/h[23]>/gi) || []).length > 0;
-  const numericFactCount = (plainText.match(/\b\d+(?:\.\d+)?\s*(?:%|年|小时|天|万|亿|mm|cm|kg|kw|ms|s|pcs|days|hours|years|ISO|CE|UL|MOQ)\b/gi) || []).length;
+  const numericFactCount = (
+    plainText.match(/(?:[$¥€£]\s*\d[\d,.]*|\b\d+(?:\.\d+)?\s*(?:%|年|小时|天|万|亿|元|美元|款|项|mm|cm|kg|kw|ms|s|pcs|days|hours|years|ISO|CE|UL|MOQ)\b)/gi) || []
+  ).length;
 
   const citeItems = [
     item('bluf_summary', '开头结论 / 要点摘要', hasSummarySection ? 'pass' : 'warn', hasSummarySection ? '已具备' : '较弱', '在页面顶部用 2–3 句话直接给出核心结论或产品定位，方便 AI 第一时间摘录。', 'P1'),
@@ -389,16 +324,82 @@ export function analyzeSiteDiagnosis(probe) {
     .slice(0, 3)
     .map((c) => `${c.name}得分偏低（${c.score} 分），有 ${c.failCount + c.warnCount} 项待改进`);
 
-  const risks = [...categories]
+  const linkStats = analyzePageLinks(html, finalUrl || probe.homepage);
+  const readingMinutes = Math.max(1, Math.round(effectiveWords / 350));
+
+  const risks = categories
+    .flatMap((c) =>
+      c.items
+        .filter((i) => i.status !== 'pass')
+        .map((i) => ({
+          key: `${c.key}_${i.key}`,
+          category: c.name,
+          name: i.label,
+          score: i.score,
+          value: i.value,
+          level: i.status === 'fail' ? 'high' : 'medium',
+          topIssue: i.tip,
+        }))
+    )
     .sort((a, b) => a.score - b.score)
-    .slice(0, 4)
-    .map((c) => ({
-      key: c.key,
-      name: c.name,
-      score: c.score,
-      level: c.score < 50 ? 'high' : c.score < 75 ? 'medium' : 'low',
-      topIssue: (c.items.find((i) => i.status === 'fail') || c.items.find((i) => i.status === 'warn'))?.label || '暂无高危项',
-    }));
+    .slice(0, 6);
+
+  const recommendedSchemaCatalog = [
+    { type: 'Organization', desc: '声明企业或品牌官方身份、Logo 与官网关系' },
+    { type: 'WebSite', desc: '声明网站实体与站内搜索入口' },
+    { type: 'FAQPage', desc: '将常见问答结构化，显著提升 AI 答案直采率' },
+    { type: 'Article', desc: '标注行业指南与文章作者、主题及更新时间' },
+    { type: 'Product', desc: '标注核心产品型号、参数、价格与品牌归属' },
+    { type: 'BreadcrumbList', desc: '向搜索引擎清晰表达站内层级路径' },
+  ];
+  const missingSchemas = recommendedSchemaCatalog.filter((s) => !hasSchemaType(ld.types, [s.type]));
+  const metaMissing = [
+    !titleText && 'Title',
+    !metaDesc && 'Meta Description',
+    !ogTitle && 'og:title',
+    !ogDesc && 'og:description',
+    !ogImage && 'og:image',
+    !twitterCard && 'twitter:card',
+  ].filter(Boolean);
+
+  const linkTrustScore = Math.min(
+    100,
+    Math.round(
+      (linkStats.internalLinks >= 5 ? 35 : linkStats.internalLinks * 6) +
+        (linkStats.externalLinks >= 2 ? 25 : linkStats.externalLinks * 10) +
+        (linkStats.authorityLinks >= 1 ? 20 : 0) +
+        (linkStats.socialLinks >= 1 ? 20 : 0)
+    )
+  );
+
+  const coreMetrics = [
+    {
+      key: 'schema_integrity',
+      label: 'Schema.org 标签完整性',
+      score: Math.round((catMap.schema * 0.6 + catMap.core * 0.4)),
+      detail: ld.types.length
+        ? `已识别 ${ld.types.length} 类标记${missingSchemas.length ? `，建议补充 ${missingSchemas.slice(0, 2).map((s) => s.type).join(' / ')}` : '，覆盖完整'}`
+        : '尚未检测到 JSON-LD 结构化标记',
+    },
+    {
+      key: 'content_structure',
+      label: '内容结构化程度',
+      score: Math.round((catMap.core * 0.5 + catMap.cite * 0.5)),
+      detail: `检测到 ${h1Matches.length} 个 H1、${h2Count} 个 H2，正文约 ${effectiveWords} 字（阅读 ${readingMinutes} 分钟）`,
+    },
+    {
+      key: 'meta_og',
+      label: 'Meta / Open Graph 标签',
+      score: Math.round((catMap.basic * 0.6 + catMap.social * 0.4)),
+      detail: metaMissing.length ? `待补充 ${metaMissing.slice(0, 3).join('、')} 等字段` : '标题、摘要与社交预览元信息完整',
+    },
+    {
+      key: 'authority_links',
+      label: '站内外链接与权威信号',
+      score: linkTrustScore,
+      detail: `内链 ${linkStats.internalLinks} 个 · 外链 ${linkStats.externalLinks} 个 · 权威源 ${linkStats.authorityLinks} 个 · 社交源 ${linkStats.socialLinks} 个`,
+    },
+  ];
 
   const priorityOrder = { P0: 0, P1: 1, P2: 2 };
   const statusOrder = { fail: 0, warn: 1, pass: 2 };
@@ -419,6 +420,33 @@ export function analyzeSiteDiagnosis(probe) {
     .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority] || statusOrder[a.status] - statusOrder[b.status])
     .slice(0, 15);
 
+  const p0Items = recommendations.filter((r) => r.priority === 'P0');
+  const p1Items = recommendations.filter((r) => r.priority === 'P1');
+  const roadmap = [
+    {
+      phase: 'P0',
+      title: p0Items.length ? '紧急阻断项修复' : '结构化实体补齐',
+      summary: p0Items.length
+        ? `优先处理 ${p0Items.slice(0, 2).map((r) => r.category).join('、')} 中的核心阻塞项，确保爬虫顺利抓取与解析。`
+        : `补充 ${missingSchemas.slice(0, 2).map((s) => s.type).join(' + ') || '核心 Schema'} 标记，让 AI 更准确理解品牌与页面实体。`,
+      target: '达成标准：AI 访问性与可抓取性稳定在 90 分以上',
+    },
+    {
+      phase: 'P1',
+      title: '高价值内容与摘要改造',
+      summary: p1Items.length
+        ? `针对 ${p1Items.slice(0, 2).map((r) => r.title.split('（')[0]).join('、')} 进行整改，强化首屏结论、量化参数与对比表格。`
+        : '围绕核心商业词扩充问答型指南、对比表与真实参数案例。',
+      target: '达成标准：AIO 核心结构与内容可引用性达到 85 分以上',
+    },
+    {
+      phase: 'P2',
+      title: '外部背书与体验加固',
+      summary: '完善分享封面图、权威来源引用、站内专题互链与服务器首字节速度，持续拉高 AI 引用信任度。',
+      target: '达成标准：综合 GEO 评分稳定在 85+ 优秀区间',
+    },
+  ];
+
   const priorityAction = recommendations[0]
     ? `优先处理「${recommendations[0].category}」：${recommendations[0].action}`
     : '各项基础检测已达标，建议前往「AI 效果监测」持续追踪真实提问引用率。';
@@ -429,8 +457,14 @@ export function analyzeSiteDiagnosis(probe) {
     priorityAction,
     strengths: strengths.length ? strengths : ['网站已可连通访问，建议优先补齐下方核心优化项以快速提分。'],
     gaps,
+    coreMetrics,
     funnel,
     risks,
+    schemaAudit: {
+      detected: ld.types,
+      missing: missingSchemas,
+    },
+    roadmap,
     categories,
     recommendations,
     botMatrix: robotsEval.botMatrix,
@@ -441,11 +475,16 @@ export function analyzeSiteDiagnosis(probe) {
       ttfbMs,
       htmlSizeKb: Number((Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)),
       effectiveWords,
+      readingMinutes,
+      h1Count: h1Matches.length,
+      h2Count,
       title: titleText,
       description: metaDesc,
       h1: h1Text,
       htmlLang,
       schemaTypes: ld.types,
+      missingSchemaCount: missingSchemas.length,
+      metaMissing,
       robotsFound: hasRobots,
       sitemapFound: hasSitemapXml,
       llmsFound: hasLlms,
@@ -453,6 +492,7 @@ export function analyzeSiteDiagnosis(probe) {
       imgCount: imgTags.length,
       tableCount,
       listCount,
+      ...linkStats,
     },
   };
 }

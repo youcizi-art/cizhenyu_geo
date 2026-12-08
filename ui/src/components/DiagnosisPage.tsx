@@ -30,7 +30,6 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     [reports]
   );
 
-  // 切换项目或初始加载时，同步默认网址与最近一次诊断报告
   useEffect(() => {
     setUrlInput(profile.siteUrl || '');
     const latest = historyReports[0];
@@ -109,15 +108,22 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
   };
 
   return (
-    <div>
-      {/* 极简诊断入口：一个网址输入框 + 一个开始诊断按钮 */}
+    <div className="dx-page">
+      {/* 极简浅色诊断入口：一个网址输入框 + 一个开始诊断按钮 */}
       <section className="dx-hero">
-        <h1 className="dx-hero-title">网站 GEO / AI 搜索一键诊断</h1>
+        <div className="dx-hero-eyebrow">本地直连实时探测 · 九大 GEO / AIO 维度</div>
+        <h1 className="dx-hero-title">网站 GEO 智能诊断</h1>
         <p className="dx-hero-sub">
-          输入任意官网网址，实时探测网站在 AI 搜索中的抓取放行、结构化数据、内容可引用性与性能表现，并输出可落地的优化清单。
+          输入目标网页 URL，本地引擎将直连抓取页面源码、Schema 标签、AI 爬虫策略与内容结构，生成完整可读的优化诊断报告。
         </p>
 
-        <form className="dx-search-bar" onSubmit={handleStartDiagnosis}>
+        <form className="dx-search-shell" onSubmit={handleStartDiagnosis}>
+          <span className="dx-search-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+          </span>
           <input
             type="text"
             className="dx-url-input"
@@ -127,20 +133,18 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
             disabled={scanning}
           />
           <button type="submit" className="dx-start-btn" disabled={scanning || !urlInput.trim()}>
-            {scanning ? '正在深度扫描…' : '开始诊断'}
+            <span>{scanning ? '正在诊断…' : '开始诊断'}</span>
           </button>
         </form>
 
-        <div className="dx-hero-tags">
-          <span className="dx-hero-tag">AI 访问性</span>
-          <span className="dx-hero-tag">AIO 核心结构</span>
-          <span className="dx-hero-tag">SEO 基础</span>
-          <span className="dx-hero-tag">结构化数据</span>
-          <span className="dx-hero-tag">GEO 本地化</span>
-          <span className="dx-hero-tag">可抓取性</span>
-          <span className="dx-hero-tag">内容可引用性</span>
-          <span className="dx-hero-tag">社交与展示</span>
-          <span className="dx-hero-tag">性能与安全</span>
+        <div className="dx-flow-bar">
+          <span className="dx-flow-step"><span className="dx-flow-num">1</span>抓取静态源码</span>
+          <span className="dx-flow-arrow">→</span>
+          <span className="dx-flow-step"><span className="dx-flow-num">2</span>Schema 与爬虫检测</span>
+          <span className="dx-flow-arrow">→</span>
+          <span className="dx-flow-step"><span className="dx-flow-num">3</span>九维 GEO 分析</span>
+          <span className="dx-flow-arrow">→</span>
+          <span className="dx-flow-step"><span className="dx-flow-num">4</span>生成行动报告</span>
         </div>
       </section>
 
@@ -159,24 +163,29 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
       {/* 首次空状态 */}
       {!scanning && !activeReport ? (
-        <div className="gf-card" style={{ textAlign: 'center', padding: '44px 24px' }}>
-          <h3 style={{ marginTop: 0 }}>输入网址并点击「开始诊断」</h3>
-          <p className="gf-help" style={{ maxWidth: 520, margin: '8px auto 0' }}>
-            系统将真实访问目标网站，检测 9 大维度共 60+ 项核心指标，几秒内生成清晰易懂的诊断评分报告与优先整改建议。
+        <div className="dx-card" style={{ textAlign: 'center', padding: '52px 24px' }}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入官网地址，立即获取全面 GEO 体检报告</h3>
+          <p className="gf-help" style={{ maxWidth: 520, margin: '0 auto', fontSize: 13.5, lineHeight: 1.65 }}>
+            系统将在数秒内完成真实抓取与 60+ 项指标校验，直观展示 AI 搜索就绪漏斗、风险热力图、Schema 缺口与分阶段整改路线。
           </p>
         </div>
       ) : null}
 
-      {/* 历史诊断记录切换（仅在有记录时展示） */}
+      {/* 历史诊断记录 */}
       {!scanning && historyReports.length > 0 ? (
-        <section className="gf-card">
-          <h3 style={{ marginTop: 0, marginBottom: 10 }}>本项目历史诊断记录</h3>
+        <section className="dx-card">
+          <div className="dx-section-head">
+            <div>
+              <h3 className="dx-section-title">本项目历史诊断记录</h3>
+              <p className="dx-section-sub">点击任意记录可立即切换回看，或直接导出交付文件。</p>
+            </div>
+          </div>
           <table className="gf-table">
             <thead>
               <tr>
                 <th>诊断对象</th>
                 <th>结果摘要</th>
-                <th style={{ width: 165 }}>时间</th>
+                <th style={{ width: 170 }}>时间</th>
                 <th style={{ width: 170 }}>操作</th>
               </tr>
             </thead>
@@ -184,8 +193,8 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
               {historyReports.map((r) => (
                 <tr key={r.id}>
                   <td><strong>{r.title}</strong></td>
-                  <td style={{ fontSize: 12.5 }}>{r.summary}</td>
-                  <td style={{ fontSize: 12 }}>{new Date(r.createdAt).toLocaleString()}</td>
+                  <td style={{ fontSize: 13, color: '#475569' }}>{r.summary}</td>
+                  <td style={{ fontSize: 12.5, color: '#64748b' }}>{new Date(r.createdAt).toLocaleString()}</td>
                   <td>
                     <div className="gf-row" style={{ gap: 6 }}>
                       <button
