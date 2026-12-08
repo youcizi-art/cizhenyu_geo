@@ -282,34 +282,46 @@ export async function probeGoogleAdsDaily(days = 7) {
       return { id: 'ads', name: 'Google Ads MCP', status: 'unconfigured', summary: '未检测到可访问的 Google Ads 账户', data: null };
     }
     const during = days >= 28 ? 'LAST_30_DAYS' : 'LAST_7_DAYS';
-    // 先把可访问账号展开：若为 MCC 经理账号，自动查询其下非经理子客户账号并携带 login_customer_id
+    // 并行展开可访问账号：若为 MCC 经理账号，自动发现其下非经理子客户账号并携带 login_customer_id
     const queryTargets = [];
-    for (const cid of ids.slice(0, 4)) {
-      queryTargets.push({ customerId: cid, loginCustomerId: undefined });
-      try {
-        const subRaw = unwrapMcpResult(
-          await callMcpTool(
-            'google-ads',
-            'search_search',
-            {
-              customer_id: cid,
-              resource: 'customer_client',
-              fields: ['customer_client.id', 'customer_client.manager', 'customer_client.status'],
-              conditions: ['customer_client.manager = FALSE'],
-              limit: 10,
-            },
-            20000
-          )
-        );
-        const subRows = Array.isArray(subRaw?.result || subRaw?.results || subRaw) ? (subRaw.result || subRaw.results || subRaw) : [];
-        for (const r of subRows) {
-          const subId = String(r?.['customer_client.id'] || r?.customer_client?.id || r?.customerClient?.id || '').trim();
-          if (subId && subId !== cid) queryTargets.unshift({ customerId: subId, loginCustomerId: cid });
+    const managerAccounts = [];
+    await Promise.all(
+      ids.slice(0, 4).map(async (cid) => {
+        let isManager = false;
+        try {
+          const subRaw = unwrapMcpResult(
+            await callMcpTool(
+              'google-ads',
+              'search_search',
+              {
+                customer_id: cid,
+                resource: 'customer_client',
+                fields: ['customer_client.id', 'customer_client.descriptive_name', 'customer_client.manager', 'customer_client.status'],
+                limit: 20,
+              },
+              20000
+            )
+          );
+          const subRows = Array.isArray(subRaw?.result || subRaw?.results || subRaw) ? (subRaw.result || subRaw.results || subRaw) : [];
+          for (const r of subRows) {
+            const subId = String(r?.['customer_client.id'] || r?.customer_client?.id || r?.customerClient?.id || '').trim();
+            const subMgr = Boolean(r?.['customer_client.manager'] ?? r?.customer_client?.manager ?? r?.customerClient?.manager);
+            const subName = String(r?.['customer_client.descriptive_name'] || r?.customer_client?.descriptive_name || '').trim();
+            if (subId === cid && subMgr) {
+              isManager = true;
+              managerAccounts.push(subName ? `${subName} (${cid})` : cid);
+            } else if (subId && !subMgr) {
+              queryTargets.unshift({ customerId: subId, loginCustomerId: cid });
+            }
+          }
+        } catch {
+          // 非经理账号或无直接权限时忽略
         }
-      } catch {
-        // 非经理账号查 customer_client 失败时忽略，直接用自身查询
-      }
-    }
+        if (!isManager) {
+          queryTargets.push({ customerId: cid, loginCustomerId: undefined });
+        }
+      })
+    );
 
     let customerId = ids[0];
     let rep = null;
@@ -334,10 +346,26 @@ export async function probeGoogleAdsDaily(days = 7) {
         customerId = target.customerId;
         break;
       } catch (e) {
-        lastErr = String(e?.message || e);
+        const errMsg = String(e?.message || e);
+        if (/manager account/i.test(errMsg)) {
+          if (!managerAccounts.some((m) => m.includes(target.customerId))) {
+            managerAccounts.push(target.customerId);
+          }
+        } else {
+          lastErr = errMsg;
+        }
       }
     }
     if (!rep) {
+      if (managerAccounts.length > 0) {
+        return {
+          id: 'ads',
+          name: 'Google Ads MCP',
+          status: 'ok',
+          summary: `已连接 MCC 经理账号 ${managerAccounts.join('、')}，名下暂无投放子账号（新建或关联子账号后自动拉取转化词）`,
+          data: { customerId: ids[0], managerOnly: true, totalTerms: 0, convertingTerms: [] },
+        };
+      }
       return { id: 'ads', name: 'Google Ads MCP', status: 'error', summary: lastErr || '无法查询 Google Ads 搜索词报表', data: null };
     }
     const rows = Array.isArray(rep?.result || rep?.results || rep?.rows || rep) ? (rep.result || rep.results || rep.rows || rep) : [];
