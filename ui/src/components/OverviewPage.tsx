@@ -216,14 +216,22 @@ export function OverviewPage({
                   <button
                     type="button"
                     className="gf-btn sm"
-                    onClick={() => void geoApi.downloadReport(workspace.projectId, r.id, 'html', r.title)}
+                    onClick={() =>
+                      void geoApi.downloadReport(workspace.projectId, r.id, 'html', r.title).then((res) => {
+                        if (res.saved && res.filePath) void geoApi.revealReportFile(res.filePath);
+                      })
+                    }
                   >
                     导出 HTML
                   </button>
                   <button
                     type="button"
                     className="gf-btn sm"
-                    onClick={() => void geoApi.downloadReport(workspace.projectId, r.id, 'md', r.title)}
+                    onClick={() =>
+                      void geoApi.downloadReport(workspace.projectId, r.id, 'md', r.title).then((res) => {
+                        if (res.saved && res.filePath) void geoApi.revealReportFile(res.filePath);
+                      })
+                    }
                   >
                     导出 MD
                   </button>

@@ -150,6 +150,28 @@ export async function refreshSeoAndReferralSnapshot(projectId, options = {}) {
   });
 }
 
+/**
+ * 本地免费 Crawl4AI 优先抓取渲染正文；仅在 Crawl4AI 不可用或失败时才降级到 Firecrawl 兜底
+ */
+export async function crawlPageLocalFirst(url, timeoutMs = 18000) {
+  try {
+    const raw = unwrapMcpResult(
+      await callMcpTool('crawl4ai', 'crawl_url', { url, mode: 'markdown', max_chars: 12000 }, timeoutMs)
+    );
+    const md = String(raw?.markdown || raw?.content || raw?.text || '').trim();
+    if (md.length > 30) {
+      return { ok: true, engine: 'crawl4ai', markdown: md, error: '' };
+    }
+  } catch (err) {
+    const fc = await firecrawlScrapeQuiet(url, timeoutMs);
+    if (fc.ok) return { ok: true, engine: 'firecrawl_fallback', markdown: fc.markdown, error: '' };
+    return { ok: false, engine: 'none', markdown: '', error: `Crawl4AI 失败(${String(err?.message || err)})，Firecrawl 兜底失败(${fc.error || '无返回'})` };
+  }
+  const fc = await firecrawlScrapeQuiet(url, timeoutMs);
+  if (fc.ok) return { ok: true, engine: 'firecrawl_fallback', markdown: fc.markdown, error: '' };
+  return { ok: false, engine: 'none', markdown: '', error: fc.error || 'Crawl4AI 与 Firecrawl 均未返回有效正文' };
+}
+
 export async function firecrawlScrapeQuiet(url, timeoutMs = 20000) {
   try {
     const raw = unwrapMcpResult(await callMcpTool('firecrawl', 'firecrawl_scrape', { url, formats: ['markdown'] }, timeoutMs));

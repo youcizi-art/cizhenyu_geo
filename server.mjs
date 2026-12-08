@@ -4,9 +4,10 @@
  * 仅负责静态托管、参数解析与路由装配；所有项目数据按 home/projects/{projectId}/ 严格隔离。
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { extname, join, normalize, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
 import {
   cancelBizModelRun,
   fetchDeployProjects,
@@ -96,6 +97,7 @@ import {
   upsertPromptTopic,
 } from './server/modules/prompt-hub.mjs';
 import { buildDiagnosisDeliverable, buildMonthlyDeliverable } from './server/modules/report-builder.mjs';
+import { runDailyDiagnosis } from './server/modules/daily-diagnosis-engine.mjs';
 import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/modules/site-auditor.mjs';
 import { runLiveSiteDiagnosis } from './server/modules/site-diagnosis-engine.mjs';
 import {
@@ -162,6 +164,73 @@ function openExternalHttpUrl(rawUrl) {
         : ['xdg-open', [parsed.href]];
   const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
+}
+
+function revealLocalFileInExplorer(filePath) {
+  const target = resolve(String(filePath || '').trim());
+  if (!target || !existsSync(target)) throw new Error('目标文件不存在，可能已被移动或删除');
+  const [cmd, args] =
+    process.platform === 'win32'
+      ? ['explorer.exe', [`/select,${target}`]]
+      : process.platform === 'darwin'
+        ? ['open', ['-R', target]]
+        : ['xdg-open', [dirname(target)]];
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: false });
+  child.unref();
+}
+
+function pickWindowsSavePath(initialDir, defaultFileName, format) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const filter = format === 'md' ? 'Markdown 文档 (*.md)|*.md|所有文件 (*.*)|*.*' : 'HTML 网页报告 (*.html)|*.html|所有文件 (*.*)|*.*';
+    const psScript = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$dlg = New-Object System.Windows.Forms.SaveFileDialog',
+      `$dlg.InitialDirectory = '${initialDir.replace(/'/g, "''")}'`,
+      `$dlg.FileName = '${defaultFileName.replace(/'/g, "''")}'`,
+      `$dlg.Filter = '${filter}'`,
+      `$dlg.DefaultExt = '${format}'`,
+      '$dlg.OverwritePrompt = $true',
+      '$owner = New-Object System.Windows.Forms.Form',
+      '$owner.TopMost = $true',
+      'if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dlg.FileName) }',
+    ].join('; ');
+    const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', psScript], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (d) => { out += d; });
+    child.on('error', rejectPromise);
+    child.on('close', () => resolvePromise(out.trim()));
+  });
+}
+
+async function saveReportWithDialog(projectId, reportId, format = 'html') {
+  const ext = format === 'md' ? 'md' : 'html';
+  const rep = listDeliverableReports(projectId, 100).find((r) => r.id === reportId);
+  const srcFile = ext === 'md' ? rep?.mdPath : rep?.htmlPath;
+  if (!srcFile || !existsSync(srcFile)) throw new Error('未找到报告源文件，请重新生成诊断报告');
+
+  const safeBase = String(rep?.title || `geo-report-${reportId.slice(0, 8)}`)
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+  const fileName = `${safeBase || 'geo-report'}.${ext}`;
+  const downloadsDir = join(homedir(), 'Downloads');
+  mkdirSync(downloadsDir, { recursive: true });
+
+  if (process.platform === 'win32') {
+    const chosen = await pickWindowsSavePath(downloadsDir, fileName, ext);
+    if (!chosen) return { saved: false, cancelled: true, filePath: '' };
+    copyFileSync(srcFile, chosen);
+    return { saved: true, cancelled: false, filePath: chosen };
+  }
+
+  const dest = join(downloadsDir, fileName);
+  copyFileSync(srcFile, dest);
+  return { saved: true, cancelled: false, filePath: dest };
 }
 
 function mapDeployProject(p) {
@@ -363,11 +432,15 @@ const POST_ROUTES = {
   '/api/seo/import-gsc-prompts': async (body) => importGscQueriesToPrompts(requireProjectId(body), body),
   '/api/diagnosis/run': async (body) =>
     runLiveSiteDiagnosis(requireProjectId(body), String(body.url || ''), undefined, {
-      mode: body.mode === 'single' ? 'single' : 'site',
+      mode: body.mode === 'site' ? 'site' : 'single',
       forceAgent: Boolean(body.forceAgent),
       maxPages: body.maxPages,
     }),
+  '/api/diagnosis/daily/run': async (body) =>
+    runDailyDiagnosis(requireProjectId(body), { days: body.days, includePaidDfs: Boolean(body.includePaidDfs) }),
   '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
+  '/api/reports/save-as': async (body) => saveReportWithDialog(requireProjectId(body), String(body.id || ''), body.format === 'md' ? 'md' : 'html'),
+  '/api/reports/reveal': async (body) => { revealLocalFileInExplorer(String(body.filePath || '')); return {}; },
   '/api/reports/delete': async (body) => deleteDeliverableReport(requireProjectId(body), String(body.id || '')),
   '/api/monitor/monthly-report': async (body) => buildMonthlyDeliverable(requireProjectId(body)),
   '/api/gap/plan': async (body) => launchGeoAuditGapPlan(requireProjectId(body), body),
@@ -391,10 +464,35 @@ async function handleApi(req, res, urlObj) {
     const deploy = await fetchDeployProjects();
     return sendJson(res, 200, { ok: true, connected: deploy.connected, error: deploy.error || '', projects: (deploy.projects || []).map(mapDeployProject) });
   }
+  if (method === 'GET' && urlObj.pathname === '/api/diagnosis/daily/stream') {
+    const pid = String(urlObj.searchParams.get('projectId') || '').trim();
+    const days = Number(urlObj.searchParams.get('days')) === 28 ? 28 : 7;
+    const includePaidDfs = urlObj.searchParams.get('includePaidDfs') === '1' || urlObj.searchParams.get('includePaidDfs') === 'true';
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    });
+    const sendEvent = (event, data) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    if (!pid) {
+      sendEvent('diag_error', { error: '请先在左侧选择一个运营项目' });
+      return res.end();
+    }
+    try {
+      const result = await runDailyDiagnosis(pid, { days, includePaidDfs }, (step) => sendEvent('step', step));
+      sendEvent('done', result);
+    } catch (err) {
+      sendEvent('diag_error', { error: String(err?.message || err) });
+    }
+    return res.end();
+  }
   if (method === 'GET' && urlObj.pathname === '/api/diagnosis/stream') {
     const pid = String(urlObj.searchParams.get('projectId') || '').trim();
     const targetUrl = String(urlObj.searchParams.get('url') || '').trim();
-    const mode = urlObj.searchParams.get('mode') === 'single' ? 'single' : 'site';
+    const mode = urlObj.searchParams.get('mode') === 'site' ? 'site' : 'single';
     const forceAgent = urlObj.searchParams.get('forceAgent') === '1' || urlObj.searchParams.get('forceAgent') === 'true';
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',

@@ -39,9 +39,19 @@ export const geoApi = {
     return `/api/reports/export?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(reportId)}&format=${format}`;
   },
   /**
-   * 通过 fetch + Blob 触发真实本地文件下载（兼容浏览器与客户端内嵌 webview，避免 target=_blank 被拦截）
+   * 弹出系统原生「另存为」窗口让用户自选保存目录并返回完整本地路径；
+   * 仅当原生接口不可用时才回退到浏览器 Blob 下载。
    */
   async downloadReport(projectId: string, reportId: string, format: 'html' | 'md' = 'html', suggestedName = '') {
+    const saveRes = await post<{ saved: boolean; cancelled: boolean; filePath: string }>('/api/reports/save-as', {
+      projectId,
+      id: reportId,
+      format,
+    });
+    if (saveRes.cancelled) return { saved: false, cancelled: true, filePath: '' };
+    if (saveRes.saved && saveRes.filePath) {
+      return { saved: true, cancelled: false, filePath: saveRes.filePath };
+    }
     const url = `/api/reports/export?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(reportId)}&format=${format}`;
     const res = await fetch(url);
     if (!res.ok) {
@@ -49,27 +59,32 @@ export const geoApi = {
       throw new Error(String((errData as { error?: string }).error || `导出失败 (HTTP ${res.status})`));
     }
     const blob = await res.blob();
-    const cd = res.headers.get('Content-Disposition') || '';
-    const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
     const fallbackName = `${(suggestedName || `geo-report-${reportId.slice(0, 8)}`).replace(/[\\/:*?"<>|]+/g, '-').trim()}.${format}`;
-    const filename = utf8Match ? decodeURIComponent(utf8Match[1]) : fallbackName;
     const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = objectUrl;
-    link.download = filename;
+    link.download = fallbackName;
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-    return filename;
+    return { saved: true, cancelled: false, filePath: fallbackName };
+  },
+  revealReportFile(filePath: string) {
+    return post<{ ok: boolean }>('/api/reports/reveal', { filePath });
   },
   deleteReport(projectId: string, id: string) {
     return post<{ deleted: boolean }>('/api/reports/delete', { projectId, id });
   },
   diagnosisStreamUrl(projectId: string, url: string, opts?: { mode?: 'site' | 'single'; forceAgent?: boolean }) {
-    const mode = opts?.mode === 'single' ? 'single' : 'site';
+    const mode = opts?.mode === 'site' ? 'site' : 'single';
     const force = opts?.forceAgent ? '&forceAgent=1' : '';
     return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}&mode=${mode}${force}`;
+  },
+  dailyDiagnosisStreamUrl(projectId: string, opts?: { days?: 7 | 28; includePaidDfs?: boolean }) {
+    const days = opts?.days === 28 ? 28 : 7;
+    const paid = opts?.includePaidDfs ? '&includePaidDfs=1' : '';
+    return `/api/diagnosis/daily/stream?projectId=${encodeURIComponent(projectId)}&days=${days}${paid}`;
   },
   runSiteDiagnosis(projectId: string, url: string, opts?: { mode?: 'site' | 'single'; forceAgent?: boolean }) {
     return post<{ reportId: string; report: Record<string, unknown> }>('/api/diagnosis/run', {

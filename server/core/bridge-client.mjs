@@ -3,6 +3,7 @@
  * 负责读取 Deploy 真实运营项目、同步项目工件池、调用 MCP 工具及无头编排随包业务模型。
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ROOT, resolveCredentialsDir } from './paths.mjs';
 
@@ -12,16 +13,49 @@ const BRIDGE_FILE = '.deploy-bridge.json';
 // NOTE: 记住上一次鉴权成功的凭据，避免每次请求都逐个尝试
 let lastGoodAuth = null;
 
+function readPersistedSystemRoot() {
+  const candidates = [];
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    candidates.push(join(process.env.LOCALAPPDATA, 'cizhenyu_deploy', 'ops', 'work_root.json'));
+  } else if (process.platform === 'darwin') {
+    candidates.push(join(homedir(), 'Library', 'Application Support', 'cizhenyu_deploy', 'ops', 'work_root.json'));
+  } else {
+    candidates.push(join(homedir(), '.local', 'share', 'cizhenyu_deploy', 'ops', 'work_root.json'));
+  }
+  for (const file of candidates) {
+    if (!existsSync(file)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      const sr = String(parsed?.systemRoot || parsed?.system_root || '').trim();
+      if (sr) return resolve(sr);
+    } catch {
+      // 忽略损坏配置
+    }
+  }
+  return '';
+}
+
 function bridgeFileCandidates() {
-  const dirs = new Set();
+  const files = new Set();
+  const addDir = (d) => {
+    if (d) files.add(join(resolve(d), BRIDGE_FILE));
+  };
   const authDir = String(process.env.CIZHENYU_AUTH_DIR || '').trim();
-  if (authDir) dirs.add(resolve(authDir));
+  if (authDir) addDir(authDir);
   const sysRoot = String(process.env.CIZHENYU_SYSTEM_ROOT || '').trim();
-  if (sysRoot) dirs.add(join(resolve(sysRoot), 'credentials'));
-  dirs.add(resolveCredentialsDir());
+  if (sysRoot) {
+    addDir(join(sysRoot, 'credentials'));
+    files.add(join(resolve(sysRoot), 'agents', 'dsh_agent', 'home', '.cizhenyu', 'deploy-bridge.json'));
+  }
+  const persistedSys = readPersistedSystemRoot();
+  if (persistedSys) {
+    addDir(join(persistedSys, 'credentials'));
+    files.add(join(persistedSys, 'agents', 'dsh_agent', 'home', '.cizhenyu', 'deploy-bridge.json'));
+  }
+  addDir(resolveCredentialsDir());
   // 工具安装在 {systemRoot}/scripts/geo 时，上两级即系统根
-  dirs.add(resolve(ROOT, '..', '..', 'credentials'));
-  return [...dirs].map((d) => join(d, BRIDGE_FILE));
+  addDir(resolve(ROOT, '..', '..', 'credentials'));
+  return [...files];
 }
 
 /**

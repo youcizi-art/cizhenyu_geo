@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { geoApi } from '../api/geoApi';
 import '../styles/diagnosis.css';
 import type { DiagnosisProgressStep, SiteDiagnosisReport, TabKey, WorkspaceSnapshot } from '../types/geo';
+import { DailyDiagnosisPanel } from './DailyDiagnosisPanel';
 import { DiagnosisReportView } from './DiagnosisReportView';
 import { DiagnosisScanner } from './DiagnosisScanner';
 
@@ -18,14 +19,16 @@ function isSiteDiagnosisPayload(payload: unknown): payload is SiteDiagnosisRepor
 
 export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onNotify }: DiagnosisPageProps) {
   const { projectId, profile, reports } = workspace;
+  const [diagTab, setDiagTab] = useState<'site_check' | 'daily'>('site_check');
   const [urlInput, setUrlInput] = useState(profile.siteUrl || '');
-  const [diagMode, setDiagMode] = useState<'site' | 'single'>('site');
+  const [diagMode, setDiagMode] = useState<'site' | 'single'>('single');
   const [forceAgent, setForceAgent] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanTarget, setScanTarget] = useState('');
   const [scanSteps, setScanSteps] = useState<DiagnosisProgressStep[]>([]);
   const [activeReport, setActiveReport] = useState<{ id?: string; data: SiteDiagnosisReport } | null>(null);
   const [deletingId, setDeletingId] = useState('');
+  const [lastExportPath, setLastExportPath] = useState('');
   const eventSourceRef = useRef<EventSource | null>(null);
 
   const historyReports = useMemo(
@@ -115,8 +118,10 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
   const handleExportHistory = async (reportId: string, format: 'html' | 'md', title: string) => {
     try {
-      const name = await geoApi.downloadReport(projectId, reportId, format, title);
-      onNotify('ok', `已开始下载：${name}`);
+      const res = await geoApi.downloadReport(projectId, reportId, format, title);
+      if (res.cancelled) return;
+      setLastExportPath(res.filePath);
+      onNotify('ok', `报告已保存至：${res.filePath}`);
     } catch (err) {
       onNotify('err', String((err as Error)?.message || err));
     }
@@ -142,6 +147,35 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
   return (
     <div className="dx-page">
+      {/* 顶部分层切换：站点体检（单页/整站） vs 日常运营诊断（多源巡检） */}
+      <div className="gf-subtabs" style={{ marginBottom: -6 }}>
+        <button
+          type="button"
+          className={`gf-subtab ${diagTab === 'site_check' ? 'active' : ''}`}
+          onClick={() => setDiagTab('site_check')}
+        >
+          <span className="gf-dot" style={{ background: '#2563eb' }} />
+          站点体检（单页 / 整站）
+        </button>
+        <button
+          type="button"
+          className={`gf-subtab ${diagTab === 'daily' ? 'active' : ''}`}
+          onClick={() => setDiagTab('daily')}
+        >
+          <span className="gf-dot" style={{ background: '#059669' }} />
+          日常运营诊断（多源巡检）
+        </button>
+      </div>
+
+      {diagTab === 'daily' ? (
+        <DailyDiagnosisPanel
+          workspace={workspace}
+          onNavigate={onNavigate}
+          onCompleted={onDiagnosisCompleted}
+          onNotify={onNotify}
+        />
+      ) : (
+        <>
       {/* 极简浅色诊断入口：一个网址输入框 + 一个开始诊断按钮 */}
       <section className="dx-hero">
         <div className="dx-hero-eyebrow">本地直连实时探测 · 九大 GEO / AIO 维度</div>
@@ -175,19 +209,19 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
             <div className="dx-seg" role="radiogroup" aria-label="诊断模式">
               <button
                 type="button"
-                className={`dx-seg-btn ${diagMode === 'site' ? 'active' : ''}`}
-                disabled={scanning}
-                onClick={() => setDiagMode('site')}
-              >
-                整站诊断（自动识别模板）
-              </button>
-              <button
-                type="button"
                 className={`dx-seg-btn ${diagMode === 'single' ? 'active' : ''}`}
                 disabled={scanning}
                 onClick={() => setDiagMode('single')}
               >
-                仅测单页
+                单页诊断
+              </button>
+              <button
+                type="button"
+                className={`dx-seg-btn ${diagMode === 'site' ? 'active' : ''}`}
+                disabled={scanning}
+                onClick={() => setDiagMode('site')}
+              >
+                整站诊断
               </button>
             </div>
 
@@ -208,16 +242,35 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           </div>
 
           <div className="dx-flow-bar" style={{ marginTop: 0 }}>
-            <span className="dx-flow-step"><span className="dx-flow-num">1</span>抓取首页</span>
+            <span className="dx-flow-step"><span className="dx-flow-num">1</span>抓取源码</span>
             <span className="dx-flow-arrow">→</span>
-            <span className="dx-flow-step"><span className="dx-flow-num">2</span>识别模板</span>
+            <span className="dx-flow-step"><span className="dx-flow-num">2</span>{diagMode === 'site' ? '识别模板' : '协议检测'}</span>
             <span className="dx-flow-arrow">→</span>
-            <span className="dx-flow-step"><span className="dx-flow-num">3</span>批量九维</span>
+            <span className="dx-flow-step"><span className="dx-flow-num">3</span>{diagMode === 'site' ? '批量九维' : '九维分析'}</span>
             <span className="dx-flow-arrow">→</span>
-            <span className="dx-flow-step"><span className="dx-flow-num">4</span>整站方案</span>
+            <span className="dx-flow-step"><span className="dx-flow-num">4</span>生成报告</span>
           </div>
         </div>
       </section>
+
+      {lastExportPath ? (
+        <div className="dx-card" style={{ padding: '12px 18px', background: '#f0fdf4', borderColor: '#bbf7d0' }}>
+          <div className="gf-between">
+            <div style={{ fontSize: 13, color: '#166534', wordBreak: 'break-all' }}>
+              <strong>✓ 报告已保存至：</strong>
+              <span style={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>{lastExportPath}</span>
+            </div>
+            <div className="gf-row" style={{ gap: 8 }}>
+              <button type="button" className="gf-btn sm primary" onClick={() => void geoApi.revealReportFile(lastExportPath)}>
+                打开所在文件夹
+              </button>
+              <button type="button" className="gf-btn sm" onClick={() => setLastExportPath('')}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* 实时扫描动画 */}
       {scanning ? <DiagnosisScanner targetUrl={scanTarget} steps={scanSteps} /> : null}
@@ -230,6 +283,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           report={activeReport.data}
           onNavigate={onNavigate}
           onNotify={onNotify}
+          onExportSaved={setLastExportPath}
         />
       ) : null}
 
@@ -308,6 +362,8 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           </table>
         </section>
       ) : null}
+        </>
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@ interface DiagnosisReportViewProps {
   report: SiteDiagnosisReport;
   onNavigate: (tab: TabKey) => void;
   onNotify?: (type: 'ok' | 'err', text: string) => void;
+  onExportSaved?: (filePath: string) => void;
 }
 
 function scoreColor(score: number): string {
@@ -35,7 +36,7 @@ function priorityBadge(p: 'P0' | 'P1' | 'P2'): { text: string; cls: string } {
  * 站点九维 GEO 诊断高质感报告视图
  * 融合：执行综述 + 四大核心指标 + 就绪漏斗与风险热力图 + Schema 核验 + 九维细项 + 三阶段行动路线 + HTML 证据清单
  */
-export function DiagnosisReportView({ projectId, reportId, report, onNavigate, onNotify }: DiagnosisReportViewProps) {
+export function DiagnosisReportView({ projectId, reportId, report, onNavigate, onNotify, onExportSaved }: DiagnosisReportViewProps) {
   const [filterMode, setFilterMode] = useState<'all' | 'issues'>('all');
   const [exporting, setExporting] = useState<'' | 'html' | 'md'>('');
 
@@ -43,8 +44,10 @@ export function DiagnosisReportView({ projectId, reportId, report, onNavigate, o
     if (!reportId || exporting) return;
     setExporting(format);
     try {
-      const name = await geoApi.downloadReport(projectId, reportId, format, `${report.hostname}-GEO诊断报告`);
-      onNotify?.('ok', `已开始下载：${name}`);
+      const res = await geoApi.downloadReport(projectId, reportId, format, `${report.hostname}-GEO诊断报告`);
+      if (res.cancelled) return;
+      onExportSaved?.(res.filePath);
+      onNotify?.('ok', `报告已保存至：${res.filePath}`);
     } catch (err) {
       onNotify?.('err', String((err as Error)?.message || err));
     } finally {

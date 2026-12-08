@@ -11,7 +11,7 @@ import { upsertProjectArtifact } from '../core/bridge-client.mjs';
 import { getProjectProfile } from '../core/db-queries.mjs';
 import { listOwnedPages, saveTechAudit, upsertOwnedPages } from '../core/db-records.mjs';
 import { resolveSitesRoot } from '../core/paths.mjs';
-import { firecrawlScrapeQuiet } from '../integrations/search-crawl.mjs';
+import { crawlPageLocalFirst } from '../integrations/search-crawl.mjs';
 
 export const RETRIEVAL_BOTS = ['OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Claude-SearchBot', 'Googlebot', 'Bingbot'];
 export const TRAINING_BOTS = ['GPTBot', 'Google-Extended', 'ClaudeBot'];
@@ -228,9 +228,9 @@ export async function runSiteTechAudit(projectId, overrideUrl = '') {
     fetchTextQuiet(homepage, 'OAI-SearchBot/1.0 (+https://openai.com/searchbot)', 8000),
   ]);
 
-  // 可选：对比 Firecrawl 渲染正文词数检测 JS 遮蔽
+  // 可选：优先用本地免费 Crawl4AI 对比渲染正文词数检测 JS 遮蔽（仅失败时 Firecrawl 兜底）
   let renderedWords = null;
-  const fc = await firecrawlScrapeQuiet(homepage, 14000);
+  const fc = await crawlPageLocalFirst(homepage, 14000);
   if (fc.ok) renderedWords = fc.markdown.split(/\s+/).filter(Boolean).length;
 
   const robotsEval = evaluateRobotsMatrix(robotsRes.ok ? robotsRes.text : '');
