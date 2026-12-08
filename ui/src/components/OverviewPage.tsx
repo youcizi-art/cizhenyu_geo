@@ -213,8 +213,20 @@ export function OverviewPage({
                   <span className="gf-help" style={{ marginLeft: 8 }}>{new Date(r.createdAt).toLocaleString()}</span>
                 </div>
                 <div className="gf-row">
-                  <a className="gf-btn sm" href={geoApi.reportExportUrl(workspace.projectId, r.id, 'html')} target="_blank" rel="noreferrer">导出 HTML</a>
-                  <a className="gf-btn sm" href={geoApi.reportExportUrl(workspace.projectId, r.id, 'md')} target="_blank" rel="noreferrer">导出 MD</a>
+                  <button
+                    type="button"
+                    className="gf-btn sm"
+                    onClick={() => void geoApi.downloadReport(workspace.projectId, r.id, 'html', r.title)}
+                  >
+                    导出 HTML
+                  </button>
+                  <button
+                    type="button"
+                    className="gf-btn sm"
+                    onClick={() => void geoApi.downloadReport(workspace.projectId, r.id, 'md', r.title)}
+                  >
+                    导出 MD
+                  </button>
                 </div>
               </div>
             ))}

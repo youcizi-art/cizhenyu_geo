@@ -23,6 +23,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
   const [scanTarget, setScanTarget] = useState('');
   const [scanSteps, setScanSteps] = useState<DiagnosisProgressStep[]>([]);
   const [activeReport, setActiveReport] = useState<{ id?: string; data: SiteDiagnosisReport } | null>(null);
+  const [deletingId, setDeletingId] = useState('');
   const eventSourceRef = useRef<EventSource | null>(null);
 
   const historyReports = useMemo(
@@ -107,6 +108,33 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     };
   };
 
+  const handleExportHistory = async (reportId: string, format: 'html' | 'md', title: string) => {
+    try {
+      const name = await geoApi.downloadReport(projectId, reportId, format, title);
+      onNotify('ok', `已开始下载：${name}`);
+    } catch (err) {
+      onNotify('err', String((err as Error)?.message || err));
+    }
+  };
+
+  const handleDeleteHistory = async (reportId: string) => {
+    if (deletingId) return;
+    setDeletingId(reportId);
+    try {
+      await geoApi.deleteReport(projectId, reportId);
+      if (activeReport?.id === reportId) {
+        const next = historyReports.find((r) => r.id !== reportId);
+        setActiveReport(next && isSiteDiagnosisPayload(next.payload) ? { id: next.id, data: next.payload } : null);
+      }
+      onNotify('ok', '已删除该条历史诊断记录');
+      onDiagnosisCompleted();
+    } catch (err) {
+      onNotify('err', String((err as Error)?.message || err));
+    } finally {
+      setDeletingId('');
+    }
+  };
+
   return (
     <div className="dx-page">
       {/* 极简浅色诊断入口：一个网址输入框 + 一个开始诊断按钮 */}
@@ -158,6 +186,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           reportId={activeReport.id}
           report={activeReport.data}
           onNavigate={onNavigate}
+          onNotify={onNotify}
         />
       ) : null}
 
@@ -185,34 +214,53 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
               <tr>
                 <th>诊断对象</th>
                 <th>结果摘要</th>
-                <th style={{ width: 170 }}>时间</th>
-                <th style={{ width: 170 }}>操作</th>
+                <th style={{ width: 165 }}>时间</th>
+                <th style={{ width: 255 }}>操作</th>
               </tr>
             </thead>
             <tbody>
-              {historyReports.map((r) => (
-                <tr key={r.id}>
-                  <td><strong>{r.title}</strong></td>
-                  <td style={{ fontSize: 13, color: '#475569' }}>{r.summary}</td>
-                  <td style={{ fontSize: 12.5, color: '#64748b' }}>{new Date(r.createdAt).toLocaleString()}</td>
-                  <td>
-                    <div className="gf-row" style={{ gap: 6 }}>
-                      <button
-                        type="button"
-                        className={`gf-btn sm ${activeReport?.id === r.id ? 'primary' : ''}`}
-                        onClick={() => {
-                          if (isSiteDiagnosisPayload(r.payload)) setActiveReport({ id: r.id, data: r.payload });
-                        }}
-                      >
-                        {activeReport?.id === r.id ? '当前查看' : '查看'}
-                      </button>
-                      <a className="gf-btn sm" href={geoApi.reportExportUrl(projectId, r.id, 'html')} target="_blank" rel="noreferrer">
-                        导出
-                      </a>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {historyReports.map((r) => {
+                const isCurrent = activeReport?.id === r.id;
+                return (
+                  <tr key={r.id}>
+                    <td><strong>{r.title}</strong></td>
+                    <td style={{ fontSize: 13, color: '#475569' }}>{r.summary}</td>
+                    <td style={{ fontSize: 12.5, color: '#64748b' }}>{new Date(r.createdAt).toLocaleString()}</td>
+                    <td>
+                      <div className="gf-row" style={{ gap: 6 }}>
+                        {isCurrent ? (
+                          <span className="dx-current-badge" aria-current="true">当前查看</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="gf-btn sm"
+                            onClick={() => {
+                              if (isSiteDiagnosisPayload(r.payload)) setActiveReport({ id: r.id, data: r.payload });
+                            }}
+                          >
+                            查看
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="gf-btn sm"
+                          onClick={() => void handleExportHistory(r.id, 'html', r.title)}
+                        >
+                          导出
+                        </button>
+                        <button
+                          type="button"
+                          className="gf-btn sm dx-btn-danger-ghost"
+                          disabled={deletingId === r.id}
+                          onClick={() => void handleDeleteHistory(r.id)}
+                        >
+                          {deletingId === r.id ? '删除中…' : '删除'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>

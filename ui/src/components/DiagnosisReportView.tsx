@@ -8,6 +8,7 @@ interface DiagnosisReportViewProps {
   reportId?: string;
   report: SiteDiagnosisReport;
   onNavigate: (tab: TabKey) => void;
+  onNotify?: (type: 'ok' | 'err', text: string) => void;
 }
 
 function scoreColor(score: number): string {
@@ -33,8 +34,22 @@ function priorityBadge(p: 'P0' | 'P1' | 'P2'): { text: string; cls: string } {
  * 站点九维 GEO 诊断高质感报告视图
  * 融合：执行综述 + 四大核心指标 + 就绪漏斗与风险热力图 + Schema 核验 + 九维细项 + 三阶段行动路线 + HTML 证据清单
  */
-export function DiagnosisReportView({ projectId, reportId, report, onNavigate }: DiagnosisReportViewProps) {
+export function DiagnosisReportView({ projectId, reportId, report, onNavigate, onNotify }: DiagnosisReportViewProps) {
   const [filterMode, setFilterMode] = useState<'all' | 'issues'>('all');
+  const [exporting, setExporting] = useState<'' | 'html' | 'md'>('');
+
+  const handleExport = async (format: 'html' | 'md') => {
+    if (!reportId || exporting) return;
+    setExporting(format);
+    try {
+      const name = await geoApi.downloadReport(projectId, reportId, format, `${report.hostname}-GEO诊断报告`);
+      onNotify?.('ok', `已开始下载：${name}`);
+    } catch (err) {
+      onNotify?.('err', String((err as Error)?.message || err));
+    } finally {
+      setExporting('');
+    }
+  };
   const radius = 54;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (Math.max(0, Math.min(100, report.totalScore)) / 100) * circumference;
@@ -112,12 +127,22 @@ export function DiagnosisReportView({ projectId, reportId, report, onNavigate }:
             </div>
             {reportId ? (
               <div className="gf-row" style={{ marginTop: 16, justifyContent: 'center', gap: 8 }}>
-                <a className="gf-btn sm primary" href={geoApi.reportExportUrl(projectId, reportId, 'html')} target="_blank" rel="noreferrer">
-                  导出 HTML
-                </a>
-                <a className="gf-btn sm" href={geoApi.reportExportUrl(projectId, reportId, 'md')} target="_blank" rel="noreferrer">
-                  下载 MD
-                </a>
+                <button
+                  type="button"
+                  className="gf-btn sm primary"
+                  disabled={Boolean(exporting)}
+                  onClick={() => void handleExport('html')}
+                >
+                  {exporting === 'html' ? '导出中…' : '导出 HTML'}
+                </button>
+                <button
+                  type="button"
+                  className="gf-btn sm"
+                  disabled={Boolean(exporting)}
+                  onClick={() => void handleExport('md')}
+                >
+                  {exporting === 'md' ? '导出中…' : '下载 MD'}
+                </button>
               </div>
             ) : null}
           </aside>

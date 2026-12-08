@@ -34,6 +34,7 @@ import {
 import {
   deleteAuthorityWorkOrder,
   deleteContentDraft,
+  deleteDeliverableReport,
   getLatestTechAudit,
   getSeoSnapshot,
   listAuthorityWorkOrders,
@@ -362,6 +363,7 @@ const POST_ROUTES = {
   '/api/seo/import-gsc-prompts': async (body) => importGscQueriesToPrompts(requireProjectId(body), body),
   '/api/diagnosis/run': async (body) => runLiveSiteDiagnosis(requireProjectId(body), String(body.url || '')),
   '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
+  '/api/reports/delete': async (body) => deleteDeliverableReport(requireProjectId(body), String(body.id || '')),
   '/api/monitor/monthly-report': async (body) => buildMonthlyDeliverable(requireProjectId(body)),
   '/api/gap/plan': async (body) => launchGeoAuditGapPlan(requireProjectId(body), body),
   '/api/artifacts/keyword-pool': async (body) => {
@@ -412,10 +414,20 @@ async function handleApi(req, res, urlObj) {
     const pid = String(urlObj.searchParams.get('projectId') || '').trim();
     const id = String(urlObj.searchParams.get('id') || '').trim();
     const format = urlObj.searchParams.get('format') === 'md' ? 'md' : 'html';
-    const rep = listDeliverableReports(pid, 50).find((r) => r.id === id);
+    const rep = listDeliverableReports(pid, 100).find((r) => r.id === id);
     const file = format === 'md' ? rep?.mdPath : rep?.htmlPath;
-    if (!file || !existsSync(file)) return sendJson(res, 404, { ok: false, error: '未找到报告文件' });
-    res.writeHead(200, { 'Content-Type': format === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
+    if (!file || !existsSync(file)) return sendJson(res, 404, { ok: false, error: '未找到报告文件，请重新生成诊断报告' });
+    const rawBase = String(rep?.title || `geo-report-${id.slice(0, 8)}`)
+      .replace(/[\\/:*?"<>|]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+    const filename = `${rawBase || 'geo-report'}.${format}`;
+    res.writeHead(200, {
+      'Content-Type': format === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8',
+      'Content-Disposition': `attachment; filename="geo-report.${format}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'no-store',
+    });
     return res.end(readFileSync(file));
   }
   const handler = method === 'POST' ? POST_ROUTES[urlObj.pathname] : undefined;

@@ -38,6 +38,34 @@ export const geoApi = {
   reportExportUrl(projectId: string, reportId: string, format: 'html' | 'md' = 'html') {
     return `/api/reports/export?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(reportId)}&format=${format}`;
   },
+  /**
+   * 通过 fetch + Blob 触发真实本地文件下载（兼容浏览器与客户端内嵌 webview，避免 target=_blank 被拦截）
+   */
+  async downloadReport(projectId: string, reportId: string, format: 'html' | 'md' = 'html', suggestedName = '') {
+    const url = `/api/reports/export?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(reportId)}&format=${format}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(String((errData as { error?: string }).error || `导出失败 (HTTP ${res.status})`));
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+    const fallbackName = `${(suggestedName || `geo-report-${reportId.slice(0, 8)}`).replace(/[\\/:*?"<>|]+/g, '-').trim()}.${format}`;
+    const filename = utf8Match ? decodeURIComponent(utf8Match[1]) : fallbackName;
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+    return filename;
+  },
+  deleteReport(projectId: string, id: string) {
+    return post<{ deleted: boolean }>('/api/reports/delete', { projectId, id });
+  },
   diagnosisStreamUrl(projectId: string, url: string) {
     return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}`;
   },

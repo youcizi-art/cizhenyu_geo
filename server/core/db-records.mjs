@@ -2,6 +2,7 @@
  * 监测记录、官网页面资产、外部权威工单、内容草稿、技术审计与交付报告持久化
  */
 import { randomUUID } from 'node:crypto';
+import { existsSync, unlinkSync } from 'node:fs';
 import { getProjectDb, nowIso, parseJsonSafe } from './db.mjs';
 
 /* ---------- 官网现网页面资产（CMS + GSC 同步） ---------- */
@@ -571,4 +572,24 @@ export function listDeliverableReports(projectId, limit = 20) {
       artifactMode: r.artifact_mode || 'local_only',
       createdAt: r.created_at,
     }));
+}
+
+/**
+ * 删除指定交付/诊断报告记录，并同步清理落盘的 HTML/MD 文件
+ */
+export function deleteDeliverableReport(projectId, id) {
+  const db = getProjectDb(projectId);
+  const row = db.prepare('SELECT html_path, md_path FROM deliverable_reports WHERE id = ?').get(String(id));
+  if (!row) return { deleted: false };
+  for (const filePath of [row.html_path, row.md_path]) {
+    if (filePath && existsSync(filePath)) {
+      try {
+        unlinkSync(filePath);
+      } catch {
+        // 文件被占用或已移除时忽略
+      }
+    }
+  }
+  db.prepare('DELETE FROM deliverable_reports WHERE id = ?').run(String(id));
+  return { deleted: true };
 }
