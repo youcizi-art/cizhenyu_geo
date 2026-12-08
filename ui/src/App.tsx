@@ -91,13 +91,9 @@ export function App() {
               {activeTab === 'diagnosis' && (
                 <DiagnosisPage
                   workspace={workspace}
-                  busyAction={ws.busyAction}
-                  onSaveProfile={(patch) => void ws.runAction('profile', () => geoApi.saveProfile(pid, patch), '品牌对象已保存')}
-                  onRunAudit={(url) => void ws.runAction('techAudit', () => geoApi.runTechAudit(pid, url), '多页技术审计完成')}
-                  onRunQuickMonitor={() => void ws.runAction('monitorRun', () => geoApi.runMonitor(pid, { channels: ['google_aio', 'chatgpt_api', 'perplexity_api'], repeats: 1 }), '初轮多通道监测已完成')}
-                  onBuildDiagnosisPack={() => void ws.runAction('diagnosisPack', () => geoApi.buildDiagnosisPack(pid), '诊断四件套已生成并归档')}
-                  onRunGapPlan={() => void ws.runAction('gapPlan', () => geoApi.runGapPlan(pid), '已拉起 geo-audit 差距分析')}
                   onNavigate={setActiveTab}
+                  onDiagnosisCompleted={() => void ws.reload(pid)}
+                  onNotify={ws.notify}
                 />
               )}
 

@@ -318,8 +318,92 @@ export interface DeliverableReport {
   reportType: string;
   title: string;
   summary: string;
+  payload?: Record<string, unknown>;
   artifactMode: string;
   createdAt: string;
+}
+
+export interface DiagnosisProgressStep {
+  stage: 'connect' | 'fetch' | 'crawl_files' | 'analyze' | 'report';
+  percent: number;
+  message: string;
+  detail: string;
+  status: 'running' | 'done' | 'warn' | 'fail' | 'info';
+  elapsedMs: number;
+}
+
+export interface DiagnosisCheckItem {
+  key: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  value: string;
+  score: number;
+  tip: string;
+  priority: 'P0' | 'P1' | 'P2';
+}
+
+export interface DiagnosisCategory {
+  key: string;
+  name: string;
+  enName: string;
+  weight: number;
+  score: number;
+  passCount: number;
+  warnCount: number;
+  failCount: number;
+  items: DiagnosisCheckItem[];
+}
+
+export interface DiagnosisRecommendation {
+  priority: 'P0' | 'P1' | 'P2';
+  category: string;
+  categoryKey: string;
+  itemKey: string;
+  title: string;
+  action: string;
+  status: 'pass' | 'warn' | 'fail';
+}
+
+export interface SiteDiagnosisReport {
+  projectId: string;
+  targetUrl: string;
+  hostname: string;
+  createdAt: string;
+  durationMs: number;
+  totalScore: number;
+  grade: {
+    code: string;
+    label: string;
+    tone: 'ok' | 'info' | 'warn' | 'danger';
+    verdict: string;
+  };
+  priorityAction: string;
+  strengths: string[];
+  gaps: string[];
+  funnel: Array<{ key: string; label: string; score: number; desc: string }>;
+  risks: Array<{ key: string; name: string; score: number; level: 'high' | 'medium' | 'low'; topIssue: string }>;
+  categories: DiagnosisCategory[];
+  recommendations: DiagnosisRecommendation[];
+  evidence: {
+    targetUrl: string;
+    finalUrl: string;
+    statusCode: number;
+    ttfbMs: number;
+    htmlSizeKb: number;
+    effectiveWords: number;
+    title: string;
+    description: string;
+    h1: string;
+    htmlLang: string;
+    schemaTypes: string[];
+    robotsFound: boolean;
+    sitemapFound: boolean;
+    llmsFound: boolean;
+    ogImage: string;
+    imgCount: number;
+    tableCount: number;
+    listCount: number;
+  };
 }
 
 export interface ModelJob {

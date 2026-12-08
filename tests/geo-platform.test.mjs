@@ -31,6 +31,7 @@ const { createMonitorRun, insertMonitorSample, upsertOwnedPages } = await import
 const { evaluateAnswerDeterministic } = await import('../server/modules/monitor-engine.mjs');
 const { buildMonitorInsights, buildSeoGeoMatrix, wilsonInterval } = await import('../server/modules/monitor-metrics.mjs');
 const { evaluateRobotsMatrix, evaluateSinglePageHtml, writeLlmsTxtToLocalSite } = await import('../server/modules/site-auditor.mjs');
+const { analyzeSiteDiagnosis } = await import('../server/modules/diagnosis-analyzers.mjs');
 const { evaluateContentQualityGate } = await import('../server/modules/content-studio.mjs');
 const { buildDiagnosisDeliverable } = await import('../server/modules/report-builder.mjs');
 const { startHttpServer } = await import('../server.mjs');
@@ -190,6 +191,45 @@ test('检索爬虫 vs 训练爬虫矩阵 + Quality Gate v2 校验', () => {
   mkdirSync(join(mockSites, 'demo', 'public'), { recursive: true });
   assert.equal(writeLlmsTxtToLocalSite('demo', '# Demo\n', mockSites).ok, true);
   rmSync(mockSites, { recursive: true, force: true });
+});
+
+test('九维真实站点诊断分析器：准确解析 HTML / Schema / 协议信号并输出分级建议', () => {
+  const sampleHtml = `<!doctype html><html lang="zh-CN"><head>
+    <title>磁帧鱼智能建站与海外增长平台</title>
+    <meta name="description" content="磁帧鱼为跨境企业提供独立站搭建、SEO 与 GEO 全链路增长解决方案，支持快速部署与内容管理。">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta property="og:title" content="磁帧鱼官网">
+    <meta property="og:description" content="跨境独立站与 GEO 增长平台">
+    <meta property="og:image" content="https://example.com/og.png">
+    <link rel="canonical" href="https://example.com/">
+    <link rel="icon" href="/favicon.ico">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"磁帧鱼","url":"https://example.com"}</script>
+  </head><body><header><nav>首页</nav></header><main><article><section>
+    <h1>磁帧鱼智能增长平台是什么</h1>
+    <p>摘要：磁帧鱼是指面向出海企业的一体化建站与 GEO 优化平台，平均帮助客户提升 35% 流量，交付周期 7 days。</p>
+    <h2>核心优势有哪些？</h2><h2>部署步骤</h2>
+    <ul><li>步骤 1：接入站点</li><li>步骤 2：生成内容</li><li>步骤 3：监测引用</li></ul>
+    <table><tr><th>指标</th><th>数值</th></tr><tr><td>响应</td><td>120ms</td></tr></table>
+    <a href="mailto:hi@example.com">联系我们</a>
+  </section></article></main><footer>Footer</footer></body></html>`;
+
+  const res = analyzeSiteDiagnosis({
+    homepage: 'https://example.com/',
+    origin: 'https://example.com',
+    home: { ok: true, status: 200, finalUrl: 'https://example.com/', ttfbMs: 210, headers: { 'content-type': 'text/html; charset=utf-8' }, text: sampleHtml },
+    robots: { ok: true, status: 200, text: 'User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap.xml' },
+    sitemap: { ok: true, status: 200, text: '<urlset><url><loc>https://example.com/</loc></url></urlset>' },
+    llms: { ok: false, status: 404, text: '' },
+    oaiBot: { ok: true, status: 200, text: sampleHtml },
+  });
+
+  assert.equal(res.categories.length, 9, '必须输出完整 9 大维度');
+  assert.ok(res.totalScore >= 65 && res.totalScore <= 100);
+  assert.equal(res.funnel.length, 5);
+  assert.equal(res.evidence.statusCode, 200);
+  assert.equal(res.evidence.htmlLang, 'zh-CN');
+  assert.ok(res.evidence.schemaTypes.includes('Organization'));
+  assert.ok(Array.isArray(res.recommendations));
 });
 
 test('HTTP 服务与 stdio MCP v2 冒烟校验', async () => {

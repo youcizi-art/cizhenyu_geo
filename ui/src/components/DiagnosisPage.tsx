@@ -1,172 +1,213 @@
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { geoApi } from '../api/geoApi';
-import type { ProjectProfile, TabKey, WorkspaceSnapshot } from '../types/geo';
+import '../styles/diagnosis.css';
+import type { DiagnosisProgressStep, SiteDiagnosisReport, TabKey, WorkspaceSnapshot } from '../types/geo';
+import { DiagnosisReportView } from './DiagnosisReportView';
+import { DiagnosisScanner } from './DiagnosisScanner';
 
 interface DiagnosisPageProps {
   workspace: WorkspaceSnapshot;
-  busyAction: string;
-  onSaveProfile: (patch: Partial<ProjectProfile>) => void;
-  onRunAudit: (url?: string) => void;
-  onRunQuickMonitor: () => void;
-  onBuildDiagnosisPack: () => void;
-  onRunGapPlan: () => void;
   onNavigate: (tab: TabKey) => void;
+  onDiagnosisCompleted: () => void;
+  onNotify: (type: 'ok' | 'err', text: string) => void;
 }
 
-export function DiagnosisPage({
-  workspace,
-  busyAction,
-  onSaveProfile,
-  onRunAudit,
-  onRunQuickMonitor,
-  onBuildDiagnosisPack,
-  onRunGapPlan,
-  onNavigate,
-}: DiagnosisPageProps) {
-  const { profile, latestAudit, insights, prompts, reports } = workspace;
-  const [brandName, setBrandName] = useState(profile.brandName || '');
-  const [siteUrl, setSiteUrl] = useState(profile.siteUrl || '');
+function isSiteDiagnosisPayload(payload: unknown): payload is SiteDiagnosisReport {
+  return Boolean(payload && typeof payload === 'object' && Array.isArray((payload as SiteDiagnosisReport).categories));
+}
+
+export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onNotify }: DiagnosisPageProps) {
+  const { projectId, profile, reports } = workspace;
+  const [urlInput, setUrlInput] = useState(profile.siteUrl || '');
+  const [scanning, setScanning] = useState(false);
+  const [scanTarget, setScanTarget] = useState('');
+  const [scanSteps, setScanSteps] = useState<DiagnosisProgressStep[]>([]);
+  const [activeReport, setActiveReport] = useState<{ id?: string; data: SiteDiagnosisReport } | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
+
+  const historyReports = useMemo(
+    () => reports.filter((r) => r.reportType === 'site_diagnosis' && isSiteDiagnosisPayload(r.payload)),
+    [reports]
+  );
+
+  // 切换项目或初始加载时，同步默认网址与最近一次诊断报告
+  useEffect(() => {
+    setUrlInput(profile.siteUrl || '');
+    const latest = historyReports[0];
+    if (latest && isSiteDiagnosisPayload(latest.payload)) {
+      setActiveReport({ id: latest.id, data: latest.payload });
+    } else {
+      setActiveReport(null);
+    }
+  }, [projectId]);
 
   useEffect(() => {
-    setBrandName(profile.brandName || '');
-    setSiteUrl(profile.siteUrl || '');
-  }, [profile.brandName, profile.siteUrl, profile.projectId]);
+    return () => {
+      eventSourceRef.current?.close();
+    };
+  }, []);
 
-  const canDiagnose = Boolean(brandName.trim() && siteUrl.trim());
-  const dirty = brandName.trim() !== (profile.brandName || '').trim() || siteUrl.trim() !== (profile.siteUrl || '').trim();
-  const m = insights.metrics;
-  const diagReports = reports.filter((r) => r.reportType === 'diagnosis');
+  const handleStartDiagnosis = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      onNotify('err', '请先输入要诊断的网站网址');
+      return;
+    }
 
-  const ensureSaved = (fn: () => void) => {
-    if (!canDiagnose) return;
-    if (dirty) onSaveProfile({ brandName: brandName.trim(), siteUrl: siteUrl.trim() });
-    fn();
+    eventSourceRef.current?.close();
+    setScanning(true);
+    setScanTarget(trimmed);
+    setScanSteps([]);
+
+    const streamUrl = geoApi.diagnosisStreamUrl(projectId, trimmed);
+    const es = new EventSource(streamUrl);
+    eventSourceRef.current = es;
+
+    es.addEventListener('step', (evt) => {
+      try {
+        const step = JSON.parse((evt as MessageEvent).data) as DiagnosisProgressStep;
+        setScanSteps((prev) => [...prev, step]);
+      } catch {
+        // 忽略单条解析异常
+      }
+    });
+
+    es.addEventListener('done', (evt) => {
+      es.close();
+      eventSourceRef.current = null;
+      setScanning(false);
+      try {
+        const payload = JSON.parse((evt as MessageEvent).data) as { reportId?: string; report: SiteDiagnosisReport };
+        setActiveReport({ id: payload.reportId, data: payload.report });
+        onNotify('ok', `诊断完成：综合得分 ${payload.report.totalScore} 分（${payload.report.grade.label}）`);
+        onDiagnosisCompleted();
+      } catch {
+        onNotify('err', '诊断结果解析失败，请重试');
+      }
+    });
+
+    es.addEventListener('diag_error', (evt) => {
+      es.close();
+      eventSourceRef.current = null;
+      setScanning(false);
+      try {
+        const errObj = JSON.parse((evt as MessageEvent).data) as { error?: string };
+        onNotify('err', errObj.error || '站点诊断失败');
+      } catch {
+        onNotify('err', '站点诊断失败，请检查网址是否可访问');
+      }
+    });
+
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) return;
+      es.close();
+      eventSourceRef.current = null;
+      setScanning(false);
+      onNotify('err', '实时诊断连接中断，请确认本地服务正常后重试');
+    };
   };
 
   return (
     <div>
-      <div className="gf-page-head">
-        <div>
-          <h1 className="gf-page-title">01 · AI 搜索现状诊断</h1>
-          <p className="gf-page-desc">基于真实多通道采样、竞品引用对比与多页技术审计，输出可导出交付客户的初始诊断报告包。</p>
-        </div>
-        <div className="gf-row">
-          <button type="button" className="gf-btn" disabled={Boolean(busyAction) || !canDiagnose} onClick={() => ensureSaved(() => onRunAudit(siteUrl.trim()))}>
-            {busyAction === 'techAudit' ? '审计中…' : '1. 多页技术审计'}
-          </button>
-          <button type="button" className="gf-btn" disabled={Boolean(busyAction) || !canDiagnose || !prompts.length} onClick={() => ensureSaved(onRunQuickMonitor)}>
-            {busyAction === 'monitorRun' ? '监测中…' : '2. 执行初轮采样'}
-          </button>
-          <button type="button" className="gf-btn primary" disabled={Boolean(busyAction) || !canDiagnose} onClick={() => ensureSaved(onBuildDiagnosisPack)}>
-            {busyAction === 'diagnosisPack' ? '生成中…' : '3. 生成诊断报告包'}
-          </button>
-          <button type="button" className="gf-btn" disabled={Boolean(busyAction)} onClick={onRunGapPlan}>
-            {busyAction === 'gapPlan' ? '执行中…' : '拉起 geo-audit'}
-          </button>
-        </div>
-      </div>
-
-      <div className="gf-card" style={{ marginBottom: 16 }}>
-        <div className="gf-row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <label style={{ flex: 1, minWidth: 200 }}>
-            <div className="gf-label">诊断品牌名</div>
-            <input className="gf-input" value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="如 ApexCNC" />
-          </label>
-          <label style={{ flex: 1.4, minWidth: 240 }}>
-            <div className="gf-label">独立站官网 URL</div>
-            <input className="gf-input" value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://example.com" />
-          </label>
-          <button type="button" className="gf-btn primary" disabled={Boolean(busyAction) || !canDiagnose || !dirty} onClick={() => onSaveProfile({ brandName: brandName.trim(), siteUrl: siteUrl.trim() })}>
-            保存对象
-          </button>
-        </div>
-        <p className="gf-help" style={{ marginTop: 8, marginBottom: 0 }}>
-          当前题库 {prompts.length} 条 · 有效样本 {m.validSamples} 条（失败 {m.errorSamples} 条不计入分母）
-          {!prompts.length ? ' · 请先前往「问题与 Prompt」挖掘真实问题。' : ''}
+      {/* 极简诊断入口：一个网址输入框 + 一个开始诊断按钮 */}
+      <section className="dx-hero">
+        <h1 className="dx-hero-title">网站 GEO / AI 搜索一键诊断</h1>
+        <p className="dx-hero-sub">
+          输入任意官网网址，实时探测网站在 AI 搜索中的抓取放行、结构化数据、内容可引用性与性能表现，并输出可落地的优化清单。
         </p>
-      </div>
 
-      <div className="gf-kpi-row" style={{ marginBottom: 16 }}>
-        <div className="gf-kpi-card">
-          <div className="gf-kpi-top"><span>提及率（95% CI）</span></div>
-          <div className="gf-kpi-num">{m.mentionRate.rate != null ? `${m.mentionRate.rate}%` : '—'}</div>
-          <div className="gf-kpi-foot">{m.mentionRate.low != null ? `${m.mentionRate.low}% – ${m.mentionRate.high}%` : '待采样'}</div>
-        </div>
-        <div className="gf-kpi-card">
-          <div className="gf-kpi-top"><span>官网引用率</span></div>
-          <div className="gf-kpi-num">{m.citationRate.rate != null ? `${m.citationRate.rate}%` : '—'}</div>
-          <div className="gf-kpi-foot">被引页面 {m.citedOwnPageCount} 个</div>
-        </div>
-        <div className="gf-kpi-card">
-          <div className="gf-kpi-top"><span>空白机会</span></div>
-          <div className="gf-kpi-num">{insights.opportunities.length}</div>
-          <div className="gf-kpi-foot"><button type="button" className="gf-btn sm" onClick={() => onNavigate('monitor')}>查看明细</button></div>
-        </div>
-        <div className="gf-kpi-card">
-          <div className="gf-kpi-top"><span>技术可读性</span></div>
-          <div className="gf-kpi-num">{latestAudit ? latestAudit.totalScore : '—'}</div>
-          <div className="gf-kpi-foot"><button type="button" className="gf-btn sm" onClick={() => onNavigate('tech')}>查看审计</button></div>
-        </div>
-      </div>
+        <form className="dx-search-bar" onSubmit={handleStartDiagnosis}>
+          <input
+            type="text"
+            className="dx-url-input"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="请输入网站网址，例如 https://ycz.me"
+            disabled={scanning}
+          />
+          <button type="submit" className="dx-start-btn" disabled={scanning || !urlInput.trim()}>
+            {scanning ? '正在深度扫描…' : '开始诊断'}
+          </button>
+        </form>
 
-      {insights.battlecards.length > 0 && (
-        <div className="gf-card" style={{ marginBottom: 16 }}>
-          <h3 style={{ marginTop: 0 }}>竞争对手 AI 声量份额（Share of Voice）</h3>
+        <div className="dx-hero-tags">
+          <span className="dx-hero-tag">AI 访问性</span>
+          <span className="dx-hero-tag">AIO 核心结构</span>
+          <span className="dx-hero-tag">SEO 基础</span>
+          <span className="dx-hero-tag">结构化数据</span>
+          <span className="dx-hero-tag">GEO 本地化</span>
+          <span className="dx-hero-tag">可抓取性</span>
+          <span className="dx-hero-tag">内容可引用性</span>
+          <span className="dx-hero-tag">社交与展示</span>
+          <span className="dx-hero-tag">性能与安全</span>
+        </div>
+      </section>
+
+      {/* 实时扫描动画 */}
+      {scanning ? <DiagnosisScanner targetUrl={scanTarget} steps={scanSteps} /> : null}
+
+      {/* 诊断报告主体 */}
+      {!scanning && activeReport ? (
+        <DiagnosisReportView
+          projectId={projectId}
+          reportId={activeReport.id}
+          report={activeReport.data}
+          onNavigate={onNavigate}
+        />
+      ) : null}
+
+      {/* 首次空状态 */}
+      {!scanning && !activeReport ? (
+        <div className="gf-card" style={{ textAlign: 'center', padding: '44px 24px' }}>
+          <h3 style={{ marginTop: 0 }}>输入网址并点击「开始诊断」</h3>
+          <p className="gf-help" style={{ maxWidth: 520, margin: '8px auto 0' }}>
+            系统将真实访问目标网站，检测 9 大维度共 60+ 项核心指标，几秒内生成清晰易懂的诊断评分报告与优先整改建议。
+          </p>
+        </div>
+      ) : null}
+
+      {/* 历史诊断记录切换（仅在有记录时展示） */}
+      {!scanning && historyReports.length > 0 ? (
+        <section className="gf-card">
+          <h3 style={{ marginTop: 0, marginBottom: 10 }}>本项目历史诊断记录</h3>
           <table className="gf-table">
             <thead>
               <tr>
-                <th>品牌 / 竞品</th>
-                <th>总提及次数</th>
-                <th>已验证引用源（含链接）</th>
-                <th>声量占比</th>
+                <th>诊断对象</th>
+                <th>结果摘要</th>
+                <th style={{ width: 165 }}>时间</th>
+                <th style={{ width: 170 }}>操作</th>
               </tr>
             </thead>
             <tbody>
-              {insights.battlecards.map((b) => (
-                <tr key={b.name}>
-                  <td><strong>{b.name}</strong> {b.isOwn ? <span className="gf-pill ok">我方</span> : null}</td>
-                  <td>{b.mentions}</td>
-                  <td>{b.verifiedMentions}</td>
-                  <td>{b.sharePercent}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="gf-card">
-        <h3 style={{ marginTop: 0 }}>历史诊断报告交付件（支持打印 PDF / Markdown）</h3>
-        {diagReports.length === 0 ? (
-          <p className="gf-help">尚未生成诊断报告包，点击右上角「生成诊断报告包」即可归档并导出。</p>
-        ) : (
-          <table className="gf-table">
-            <thead>
-              <tr>
-                <th>报告标题</th>
-                <th>摘要</th>
-                <th style={{ width: 145 }}>时间</th>
-                <th style={{ width: 150 }}>导出</th>
-              </tr>
-            </thead>
-            <tbody>
-              {diagReports.map((r) => (
+              {historyReports.map((r) => (
                 <tr key={r.id}>
                   <td><strong>{r.title}</strong></td>
-                  <td style={{ fontSize: 12 }}>{r.summary}</td>
+                  <td style={{ fontSize: 12.5 }}>{r.summary}</td>
                   <td style={{ fontSize: 12 }}>{new Date(r.createdAt).toLocaleString()}</td>
                   <td>
-                    <div className="gf-row">
-                      <a className="gf-btn sm primary" href={geoApi.reportExportUrl(workspace.projectId, r.id, 'html')} target="_blank" rel="noreferrer">HTML</a>
-                      <a className="gf-btn sm" href={geoApi.reportExportUrl(workspace.projectId, r.id, 'md')} target="_blank" rel="noreferrer">MD</a>
+                    <div className="gf-row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`gf-btn sm ${activeReport?.id === r.id ? 'primary' : ''}`}
+                        onClick={() => {
+                          if (isSiteDiagnosisPayload(r.payload)) setActiveReport({ id: r.id, data: r.payload });
+                        }}
+                      >
+                        {activeReport?.id === r.id ? '当前查看' : '查看'}
+                      </button>
+                      <a className="gf-btn sm" href={geoApi.reportExportUrl(projectId, r.id, 'html')} target="_blank" rel="noreferrer">
+                        导出
+                      </a>
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-      </div>
+        </section>
+      ) : null}
     </div>
   );
 }

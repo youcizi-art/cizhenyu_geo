@@ -38,6 +38,12 @@ export const geoApi = {
   reportExportUrl(projectId: string, reportId: string, format: 'html' | 'md' = 'html') {
     return `/api/reports/export?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(reportId)}&format=${format}`;
   },
+  diagnosisStreamUrl(projectId: string, url: string) {
+    return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}`;
+  },
+  runSiteDiagnosis(projectId: string, url: string) {
+    return post<{ reportId: string; report: Record<string, unknown> }>('/api/diagnosis/run', { projectId, url });
+  },
 
   // 品牌资料、实体与原子事实
   saveProfile(projectId: string, profile: Partial<ProjectProfile>) {

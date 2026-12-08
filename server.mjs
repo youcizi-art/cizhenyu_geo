@@ -96,6 +96,7 @@ import {
 } from './server/modules/prompt-hub.mjs';
 import { buildDiagnosisDeliverable, buildMonthlyDeliverable } from './server/modules/report-builder.mjs';
 import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/modules/site-auditor.mjs';
+import { runLiveSiteDiagnosis } from './server/modules/site-diagnosis-engine.mjs';
 import {
   launchGeoAuditGapPlan,
   launchGeoContentAgent,
@@ -359,6 +360,7 @@ const POST_ROUTES = {
   // SEO、报告与任务
   '/api/seo/refresh': async (body) => ({ seo: await refreshSeoAndReferralSnapshot(requireProjectId(body), body) }),
   '/api/seo/import-gsc-prompts': async (body) => importGscQueriesToPrompts(requireProjectId(body), body),
+  '/api/diagnosis/run': async (body) => runLiveSiteDiagnosis(requireProjectId(body), String(body.url || '')),
   '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
   '/api/monitor/monthly-report': async (body) => buildMonthlyDeliverable(requireProjectId(body)),
   '/api/gap/plan': async (body) => launchGeoAuditGapPlan(requireProjectId(body), body),
@@ -381,6 +383,30 @@ async function handleApi(req, res, urlObj) {
   if (method === 'GET' && urlObj.pathname === '/api/projects') {
     const deploy = await fetchDeployProjects();
     return sendJson(res, 200, { ok: true, connected: deploy.connected, error: deploy.error || '', projects: (deploy.projects || []).map(mapDeployProject) });
+  }
+  if (method === 'GET' && urlObj.pathname === '/api/diagnosis/stream') {
+    const pid = String(urlObj.searchParams.get('projectId') || '').trim();
+    const targetUrl = String(urlObj.searchParams.get('url') || '').trim();
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    });
+    const sendEvent = (event, data) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    if (!pid) {
+      sendEvent('diag_error', { error: '请先在左侧选择一个运营项目' });
+      return res.end();
+    }
+    try {
+      const result = await runLiveSiteDiagnosis(pid, targetUrl, (step) => sendEvent('step', step));
+      sendEvent('done', result);
+    } catch (err) {
+      sendEvent('diag_error', { error: String(err?.message || err) });
+    }
+    return res.end();
   }
   if (method === 'GET' && urlObj.pathname === '/api/reports/export') {
     const pid = String(urlObj.searchParams.get('projectId') || '').trim();
