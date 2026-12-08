@@ -6,16 +6,17 @@ interface DiagnosisScannerProps {
 }
 
 const STAGES: Array<{ key: DiagnosisProgressStep['stage']; label: string }> = [
-  { key: 'fetch', label: '1. 抓取静态源码' },
-  { key: 'crawl_files', label: '2. 爬虫与协议探测' },
-  { key: 'analyze', label: '3. 九维深度解析' },
-  { key: 'report', label: '4. 生成诊断报告' },
+  { key: 'fetch', label: '1. 抓取首页与协议' },
+  { key: 'discover', label: '2. 识别全站模板页' },
+  { key: 'analyze', label: '3. 批量九维分析' },
+  { key: 'report', label: '4. 生成整站报告' },
 ];
 
 const STAGE_RANK: Record<DiagnosisProgressStep['stage'], number> = {
   connect: 0,
   fetch: 0,
-  crawl_files: 1,
+  crawl_files: 0,
+  discover: 1,
   analyze: 2,
   report: 3,
 };

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { geoApi } from '../api/geoApi';
 import '../styles/diagnosis-report.css';
 import type { SiteDiagnosisReport, TabKey } from '../types/geo';
+import { SitePagesMatrix } from './SitePagesMatrix';
 
 interface DiagnosisReportViewProps {
   projectId: string;
@@ -63,7 +64,9 @@ export function DiagnosisReportView({ projectId, reportId, report, onNavigate, o
         <div className="dx-exec-grid">
           <div>
             <div className="gf-row" style={{ gap: 10, marginBottom: 8 }}>
-              <span className="gf-pill info">实时诊断结果</span>
+              <span className="gf-pill info">
+                {report.mode === 'site' && (report.pageResults?.length || 0) > 1 ? '整站实时诊断结果' : '单页实时诊断结果'}
+              </span>
               <span style={{ fontSize: 12.5, color: '#64748b' }}>
                 {ev.finalUrl || report.targetUrl} · 耗时 {report.durationMs} ms · {new Date(report.createdAt).toLocaleString()}
               </span>
@@ -164,6 +167,9 @@ export function DiagnosisReportView({ projectId, reportId, report, onNavigate, o
           ))}
         </section>
       ) : null}
+
+      {/* 整站模板抽检矩阵与全站共性缺陷（整站模式下自动呈现） */}
+      <SitePagesMatrix report={report} />
 
       {/* 三、GEO 就绪漏斗 + 风险热力图 */}
       <div className="dx-two-col">

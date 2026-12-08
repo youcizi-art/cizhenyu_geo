@@ -98,7 +98,11 @@ export function analyzeSiteDiagnosis(probe) {
       '防火墙 / CDN 放行实测',
       wafBlocked ? 'fail' : probe.oaiBot?.ok ? 'pass' : 'warn',
       wafBlocked ? `拦截 (${probe.oaiBot?.status || '挑战页'})` : probe.oaiBot?.ok ? `放行 (${probe.oaiBot.status})` : `异常 (${probe.oaiBot?.status || '超时'})`,
-      wafBlocked ? '模拟 ChatGPT 检索爬虫访问时被防火墙拦截，请在 CDN/WAF 中放行主流 AI 搜索爬虫。' : '实测模拟 AI 检索爬虫访问首页顺畅，未触发拦截页。',
+      wafBlocked
+        ? '模拟 ChatGPT 检索爬虫访问时被防火墙拦截，请在 CDN/WAF 中放行主流 AI 搜索爬虫。'
+        : probe.oaiBot?.ok
+          ? '实测模拟 AI 检索爬虫访问首页顺畅，未触发拦截页。'
+          : '模拟 AI 检索爬虫请求响应异常或超时，建议检查服务器响应速度或防火墙限速策略。',
       'P0'
     ),
     item(

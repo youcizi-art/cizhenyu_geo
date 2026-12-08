@@ -19,6 +19,8 @@ function isSiteDiagnosisPayload(payload: unknown): payload is SiteDiagnosisRepor
 export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onNotify }: DiagnosisPageProps) {
   const { projectId, profile, reports } = workspace;
   const [urlInput, setUrlInput] = useState(profile.siteUrl || '');
+  const [diagMode, setDiagMode] = useState<'site' | 'single'>('site');
+  const [forceAgent, setForceAgent] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanTarget, setScanTarget] = useState('');
   const [scanSteps, setScanSteps] = useState<DiagnosisProgressStep[]>([]);
@@ -60,7 +62,10 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     setScanTarget(trimmed);
     setScanSteps([]);
 
-    const streamUrl = geoApi.diagnosisStreamUrl(projectId, trimmed);
+    const streamUrl = geoApi.diagnosisStreamUrl(projectId, trimmed, {
+      mode: diagMode,
+      forceAgent: diagMode === 'site' && forceAgent,
+    });
     const es = new EventSource(streamUrl);
     eventSourceRef.current = es;
 
@@ -165,14 +170,52 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           </button>
         </form>
 
-        <div className="dx-flow-bar">
-          <span className="dx-flow-step"><span className="dx-flow-num">1</span>抓取静态源码</span>
-          <span className="dx-flow-arrow">→</span>
-          <span className="dx-flow-step"><span className="dx-flow-num">2</span>Schema 与爬虫检测</span>
-          <span className="dx-flow-arrow">→</span>
-          <span className="dx-flow-step"><span className="dx-flow-num">3</span>九维 GEO 分析</span>
-          <span className="dx-flow-arrow">→</span>
-          <span className="dx-flow-step"><span className="dx-flow-num">4</span>生成行动报告</span>
+        <div className="gf-between" style={{ marginTop: 16 }}>
+          <div className="gf-row" style={{ gap: 14 }}>
+            <div className="dx-seg" role="radiogroup" aria-label="诊断模式">
+              <button
+                type="button"
+                className={`dx-seg-btn ${diagMode === 'site' ? 'active' : ''}`}
+                disabled={scanning}
+                onClick={() => setDiagMode('site')}
+              >
+                整站诊断（自动识别模板）
+              </button>
+              <button
+                type="button"
+                className={`dx-seg-btn ${diagMode === 'single' ? 'active' : ''}`}
+                disabled={scanning}
+                onClick={() => setDiagMode('single')}
+              >
+                仅测单页
+              </button>
+            </div>
+
+            {diagMode === 'site' ? (
+              <label
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer', userSelect: 'none' }}
+                title="默认仅在站点路径模糊/扁平时自动调用内嵌 Agent（优先 dsh，次选 opencode）；勾选后强制复核模板归类"
+              >
+                <input
+                  type="checkbox"
+                  checked={forceAgent}
+                  disabled={scanning}
+                  onChange={(e) => setForceAgent(e.target.checked)}
+                />
+                <span>高级：始终启用 Agent 复核（优先 dsh，次选 opencode）</span>
+              </label>
+            ) : null}
+          </div>
+
+          <div className="dx-flow-bar" style={{ marginTop: 0 }}>
+            <span className="dx-flow-step"><span className="dx-flow-num">1</span>抓取首页</span>
+            <span className="dx-flow-arrow">→</span>
+            <span className="dx-flow-step"><span className="dx-flow-num">2</span>识别模板</span>
+            <span className="dx-flow-arrow">→</span>
+            <span className="dx-flow-step"><span className="dx-flow-num">3</span>批量九维</span>
+            <span className="dx-flow-arrow">→</span>
+            <span className="dx-flow-step"><span className="dx-flow-num">4</span>整站方案</span>
+          </div>
         </div>
       </section>
 

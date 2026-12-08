@@ -324,7 +324,7 @@ export interface DeliverableReport {
 }
 
 export interface DiagnosisProgressStep {
-  stage: 'connect' | 'fetch' | 'crawl_files' | 'analyze' | 'report';
+  stage: 'connect' | 'fetch' | 'crawl_files' | 'discover' | 'analyze' | 'report';
   percent: number;
   message: string;
   detail: string;
@@ -364,13 +364,56 @@ export interface DiagnosisRecommendation {
   status: 'pass' | 'warn' | 'fail';
 }
 
+export interface SitePageDiagnosisRow {
+  url: string;
+  templateType: string;
+  templateLabel: string;
+  source: string;
+  reason: string;
+  statusCode: number;
+  ttfbMs: number;
+  effectiveWords: number;
+  totalScore: number;
+  gradeLabel: string;
+  gradeTone: 'ok' | 'info' | 'warn' | 'danger';
+  schemaTypes: string[];
+  topGap: string;
+  categories: DiagnosisCategory[];
+}
+
+export interface SystemicIssue {
+  key: string;
+  category: string;
+  label: string;
+  priority: 'P0' | 'P1' | 'P2';
+  affectedCount: number;
+  totalPages: number;
+  affectedPercent: number;
+  affectedTemplates: string[];
+  action: string;
+}
+
 export interface SiteDiagnosisReport {
   projectId: string;
+  mode?: 'site' | 'single';
   targetUrl: string;
   hostname: string;
   createdAt: string;
   durationMs: number;
   totalScore: number;
+  siteSummary?: {
+    mode: 'site' | 'single';
+    totalDiscovered: number;
+    auditedPageCount: number;
+    templateCount: number;
+    siteType: string;
+    avgTtfbMs: number;
+    agentUsed: boolean;
+    agentEngine: string;
+    agentNote: string;
+  };
+  pageResults?: SitePageDiagnosisRow[];
+  systemicIssues?: SystemicIssue[];
   grade: {
     code: string;
     label: string;

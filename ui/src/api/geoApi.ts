@@ -66,11 +66,18 @@ export const geoApi = {
   deleteReport(projectId: string, id: string) {
     return post<{ deleted: boolean }>('/api/reports/delete', { projectId, id });
   },
-  diagnosisStreamUrl(projectId: string, url: string) {
-    return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}`;
+  diagnosisStreamUrl(projectId: string, url: string, opts?: { mode?: 'site' | 'single'; forceAgent?: boolean }) {
+    const mode = opts?.mode === 'single' ? 'single' : 'site';
+    const force = opts?.forceAgent ? '&forceAgent=1' : '';
+    return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}&mode=${mode}${force}`;
   },
-  runSiteDiagnosis(projectId: string, url: string) {
-    return post<{ reportId: string; report: Record<string, unknown> }>('/api/diagnosis/run', { projectId, url });
+  runSiteDiagnosis(projectId: string, url: string, opts?: { mode?: 'site' | 'single'; forceAgent?: boolean }) {
+    return post<{ reportId: string; report: Record<string, unknown> }>('/api/diagnosis/run', {
+      projectId,
+      url,
+      mode: opts?.mode || 'site',
+      forceAgent: Boolean(opts?.forceAgent),
+    });
   },
 
   // 品牌资料、实体与原子事实

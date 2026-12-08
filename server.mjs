@@ -361,7 +361,12 @@ const POST_ROUTES = {
   // SEO、报告与任务
   '/api/seo/refresh': async (body) => ({ seo: await refreshSeoAndReferralSnapshot(requireProjectId(body), body) }),
   '/api/seo/import-gsc-prompts': async (body) => importGscQueriesToPrompts(requireProjectId(body), body),
-  '/api/diagnosis/run': async (body) => runLiveSiteDiagnosis(requireProjectId(body), String(body.url || '')),
+  '/api/diagnosis/run': async (body) =>
+    runLiveSiteDiagnosis(requireProjectId(body), String(body.url || ''), undefined, {
+      mode: body.mode === 'single' ? 'single' : 'site',
+      forceAgent: Boolean(body.forceAgent),
+      maxPages: body.maxPages,
+    }),
   '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
   '/api/reports/delete': async (body) => deleteDeliverableReport(requireProjectId(body), String(body.id || '')),
   '/api/monitor/monthly-report': async (body) => buildMonthlyDeliverable(requireProjectId(body)),
@@ -389,6 +394,8 @@ async function handleApi(req, res, urlObj) {
   if (method === 'GET' && urlObj.pathname === '/api/diagnosis/stream') {
     const pid = String(urlObj.searchParams.get('projectId') || '').trim();
     const targetUrl = String(urlObj.searchParams.get('url') || '').trim();
+    const mode = urlObj.searchParams.get('mode') === 'single' ? 'single' : 'site';
+    const forceAgent = urlObj.searchParams.get('forceAgent') === '1' || urlObj.searchParams.get('forceAgent') === 'true';
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
@@ -403,7 +410,7 @@ async function handleApi(req, res, urlObj) {
       return res.end();
     }
     try {
-      const result = await runLiveSiteDiagnosis(pid, targetUrl, (step) => sendEvent('step', step));
+      const result = await runLiveSiteDiagnosis(pid, targetUrl, (step) => sendEvent('step', step), { mode, forceAgent });
       sendEvent('done', result);
     } catch (err) {
       sendEvent('diag_error', { error: String(err?.message || err) });

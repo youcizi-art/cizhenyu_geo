@@ -32,6 +32,7 @@ const { evaluateAnswerDeterministic } = await import('../server/modules/monitor-
 const { buildMonitorInsights, buildSeoGeoMatrix, wilsonInterval } = await import('../server/modules/monitor-metrics.mjs');
 const { evaluateRobotsMatrix, evaluateSinglePageHtml, writeLlmsTxtToLocalSite } = await import('../server/modules/site-auditor.mjs');
 const { analyzeSiteDiagnosis } = await import('../server/modules/diagnosis-analyzers.mjs');
+const { classifyUrlByRule } = await import('../server/modules/site-template-discovery.mjs');
 const { evaluateContentQualityGate } = await import('../server/modules/content-studio.mjs');
 const { buildDiagnosisDeliverable } = await import('../server/modules/report-builder.mjs');
 const { startHttpServer } = await import('../server.mjs');
@@ -230,6 +231,12 @@ test('九维真实站点诊断分析器：准确解析 HTML / Schema / 协议信
   assert.equal(res.evidence.htmlLang, 'zh-CN');
   assert.ok(res.evidence.schemaTypes.includes('Organization'));
   assert.ok(Array.isArray(res.recommendations));
+
+  // 模板规则分类器校验：标准路径高置信度，扁平路径标记为 unknown 供 Agent 兜底
+  assert.equal(classifyUrlByRule('https://example.com/products/cnc-500', 'CNC 500').templateType, 'product');
+  assert.equal(classifyUrlByRule('https://example.com/blog/how-to-choose', 'Guide').templateType, 'article');
+  assert.equal(classifyUrlByRule('https://example.com/zh-CN/about', '关于我们', '', '/zh-CN').templateType, 'about');
+  assert.equal(classifyUrlByRule('https://example.com/custom-opaque-slug', '').templateType, 'unknown');
 });
 
 test('HTTP 服务与 stdio MCP v2 冒烟校验', async () => {
