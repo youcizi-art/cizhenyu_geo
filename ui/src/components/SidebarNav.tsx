@@ -143,7 +143,7 @@ export function SidebarNav({
     <aside className="gf-sidebar">
       <div className="gf-logo">
         <span>SEO·GEO</span>
-        <span style={{ fontSize: 12, color: '#9ca3af', fontWeight: 400 }}>AI 搜索可见度</span>
+        <span style={{ fontSize: 12, color: '#71717a', fontWeight: 400 }}>AI 搜索可见度</span>
       </div>
 
       <nav style={{ flex: 1 }}>
@@ -168,7 +168,7 @@ export function SidebarNav({
       </nav>
 
       <div className="gf-sidebar-footer">
-        <div style={{ fontSize: 11, color: '#9ca3af', padding: '0 4px 6px' }}>当前磁帧鱼项目</div>
+        <div style={{ fontSize: 11, color: '#71717a', padding: '0 4px 6px' }}>当前磁帧鱼项目</div>
         <div className="gf-project-box">
           <div className="gf-avatar" aria-hidden>
             <NavIcon>
@@ -190,14 +190,14 @@ export function SidebarNav({
                 ))}
               </select>
             ) : (
-              <div style={{ fontSize: 12, color: '#9ca3af' }}>
+              <div style={{ fontSize: 12, color: '#71717a' }}>
                 {bridgeConnected ? '暂无项目' : '未连接客户端'}
               </div>
             )}
             <div
               style={{
                 fontSize: 11,
-                color: '#9ca3af',
+                color: '#71717a',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
