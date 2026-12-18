@@ -98,7 +98,12 @@
       "cms": true,
       "crm": true,
       "cf": true,
-      "project": true
+      "project": true,
+      "agentModel": true,
+      "coworker": true,
+      "approvals": true,
+      "routines": true,
+      "computer": true
     },
     "requiredModels": [
       "m3-keyword-pool-construction",
