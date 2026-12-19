@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { geoApi } from '../api/geoApi';
 import '../styles/diagnosis-report.css';
 import type { SiteDiagnosisReport, TabKey } from '../types/geo';
+import { OffsiteDiagnosisSection } from './OffsiteDiagnosisSection';
 import { SitePagesMatrix } from './SitePagesMatrix';
 
 interface DiagnosisReportViewProps {
   projectId: string;
+  siteKey?: string;
   reportId?: string;
   report: SiteDiagnosisReport;
   onNavigate: (tab: TabKey) => void;
@@ -36,7 +38,7 @@ function priorityBadge(p: 'P0' | 'P1' | 'P2'): { text: string; cls: string } {
  * 站点九维 GEO 诊断高质感报告视图
  * 融合：执行综述 + 四大核心指标 + 就绪漏斗与风险热力图 + Schema 核验 + 九维细项 + 三阶段行动路线 + HTML 证据清单
  */
-export function DiagnosisReportView({ projectId, reportId, report, onNavigate, onNotify, onExportSaved }: DiagnosisReportViewProps) {
+export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNavigate, onNotify, onExportSaved }: DiagnosisReportViewProps) {
   const [filterMode, setFilterMode] = useState<'all' | 'issues'>('all');
   const [exporting, setExporting] = useState<'' | 'html' | 'md'>('');
 
@@ -154,6 +156,17 @@ export function DiagnosisReportView({ projectId, reportId, report, onNavigate, o
           </aside>
         </div>
       </section>
+
+      {/* 一点五、四大诊断方向独立评分 + 站外 SEO/GEO 技术底座 + 一键修复资产 */}
+      <OffsiteDiagnosisSection
+        projectId={projectId}
+        siteKey={siteKey}
+        pillars={report.pillars}
+        offsite={report.offsite}
+        recommendedAssets={report.recommendedAssets}
+        onNavigate={onNavigate}
+        onNotify={onNotify}
+      />
 
       {/* 二、四大 GEO 核心指标（参考 GEORankHub 多维卡片） */}
       {report.coreMetrics && report.coreMetrics.length > 0 ? (

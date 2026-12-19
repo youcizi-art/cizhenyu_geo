@@ -76,10 +76,21 @@ export const geoApi = {
   deleteReport(projectId: string, id: string) {
     return post<{ deleted: boolean }>('/api/reports/delete', { projectId, id });
   },
-  diagnosisStreamUrl(projectId: string, url: string, opts?: { mode?: 'site' | 'single'; forceAgent?: boolean }) {
+  diagnosisStreamUrl(
+    projectId: string,
+    url: string,
+    opts?: { mode?: 'site' | 'single'; forceAgent?: boolean; includePaidDfs?: boolean }
+  ) {
     const mode = opts?.mode === 'site' ? 'site' : 'single';
     const force = opts?.forceAgent ? '&forceAgent=1' : '';
-    return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}&mode=${mode}${force}`;
+    const paid = opts?.includePaidDfs ? '&includePaidDfs=1' : '';
+    return `/api/diagnosis/stream?projectId=${encodeURIComponent(projectId)}&url=${encodeURIComponent(url)}&mode=${mode}${force}${paid}`;
+  },
+  submitBingIndexNow(siteUrl: string, urls: string[]) {
+    return post<{ submittedCount: number }>('/api/diagnosis/bing-submit', { siteUrl, urls, confirm: true });
+  },
+  importAuthorityDomains(projectId: string, domains: Array<{ domain: string; mentions?: number }>) {
+    return post<{ added: number }>('/api/diagnosis/import-authority', { projectId, domains });
   },
   dailyDiagnosisStreamUrl(projectId: string, opts?: { url?: string; days?: 7 | 28; includePaidDfs?: boolean }) {
     const days = opts?.days === 28 ? 28 : 7;

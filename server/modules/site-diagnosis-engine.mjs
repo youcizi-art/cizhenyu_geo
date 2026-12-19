@@ -8,10 +8,65 @@ import { upsertProjectArtifact } from '../core/bridge-client.mjs';
 import { getProjectProfile, saveProjectProfile } from '../core/db-queries.mjs';
 import { listOwnedPages, saveDeliverableReport, saveTechAudit } from '../core/db-records.mjs';
 import { projectReportsDir } from '../core/paths.mjs';
+import { crawlPageLocalFirst } from '../integrations/search-crawl.mjs';
 import { analyzeSiteDiagnosis } from './diagnosis-analyzers.mjs';
+import { extractLlmsLinks, stripHtml } from './diagnosis-html-parser.mjs';
+import { runOffsiteDiagnosis } from './offsite-diagnosis-engine.mjs';
 import { buildRecommendedSiteAssets, evaluateSinglePageHtml } from './site-auditor.mjs';
 import { aggregateWholeSiteDiagnosis } from './site-diagnosis-aggregator.mjs';
 import { discoverSiteTemplates } from './site-template-discovery.mjs';
+
+const AI_BOT_PROBES = [
+  { bot: 'OAI-SearchBot', ua: 'OAI-SearchBot/1.0 (+https://openai.com/searchbot)' },
+  { bot: 'PerplexityBot', ua: 'PerplexityBot/1.0 (+https://docs.perplexity.ai/guides/perplexitybot)' },
+  { bot: 'ClaudeBot', ua: 'ClaudeBot/1.0 (+https://www.anthropic.com)' },
+];
+
+function checkProfileFactConsistency(html, profile = {}) {
+  const plain = stripHtml(html).toLowerCase();
+  const checks = [];
+  if (profile.brandName) checks.push(String(profile.brandName).trim());
+  for (const cert of (profile.certifications || []).slice(0, 4)) {
+    const c = String(cert || '').trim();
+    if (c.length >= 2) checks.push(c);
+  }
+  const uniq = [...new Set(checks)];
+  if (!uniq.length) return null;
+  const missing = uniq.filter((term) => !plain.includes(term.toLowerCase()));
+  return { checkedCount: uniq.length, matchedCount: uniq.length - missing.length, missing };
+}
+
+async function probeEdgeCache(homepage) {
+  const sep = homepage.includes('?') ? '&' : '?';
+  const r1 = await fetchRealResource(`${homepage}${sep}__geo_cache_bust=${Date.now()}`, undefined, 8000);
+  const r2 = await fetchRealResource(homepage, undefined, 8000);
+  const xHtmlCache = String(r2.headers?.['x-html-cache'] || r1.headers?.['x-html-cache'] || '').toUpperCase();
+  const cfCacheStatus = String(r2.headers?.['cf-cache-status'] || '').toUpperCase();
+  const blankBody = r1.status >= 200 && r1.status < 300 && !String(r1.text || '').trim();
+  const summary = xHtmlCache
+    ? `X-HTML-Cache: ${xHtmlCache}`
+    : cfCacheStatus
+      ? `CF-Cache: ${cfCacheStatus}`
+      : r2.headers?.['cache-control']
+        ? String(r2.headers['cache-control']).slice(0, 36)
+        : '未声明边缘缓存头';
+  return { blankBody, xHtmlCache, cfCacheStatus, summary };
+}
+
+async function probeLlmsLinks(llmsText, origin) {
+  const links = extractLlmsLinks(llmsText, origin).slice(0, 5);
+  if (!links.length) return null;
+  const checks = await Promise.all(links.map(async (u) => {
+    const r = await fetchRealResource(u, undefined, 6000);
+    return { url: u, status: r.status, ok: r.ok };
+  }));
+  return {
+    checkedCount: checks.length,
+    okCount: checks.filter((c) => c.ok).length,
+    deadCount: checks.filter((c) => !c.ok).length,
+    checks,
+  };
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -178,6 +233,8 @@ ${pageTable}${systemicHtml}
 export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = () => {}, options = {}) {
   const mode = options.mode === 'single' ? 'single' : 'site';
   const forceAgent = Boolean(options.forceAgent);
+  const includeOffsite = options.includeOffsite !== false;
+  const includePaidDfs = Boolean(options.includePaidDfs);
   const maxPages = Math.max(2, Math.min(12, Number(options.maxPages || 8)));
   const startedAt = performance.now();
   const profile = getProjectProfile(projectId);
@@ -199,15 +256,15 @@ export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = 
     throw new Error(`无法访问 ${homepage}：${home.error || '请检查网址是否正确或网络是否通畅'}`);
   }
   const htmlKb = Number((Buffer.byteLength(home.text || '', 'utf8') / 1024).toFixed(1));
-  emit('fetch', 16, `已获取首页源码（HTTP ${home.status} · ${home.ttfbMs}ms）`, `HTML ${htmlKb} KB · 落点 ${home.finalUrl}`, home.ok ? 'done' : 'warn');
+  emit('fetch', 14, `已获取首页源码（HTTP ${home.status} · ${home.ttfbMs}ms）`, `HTML ${htmlKb} KB · 落点 ${home.finalUrl}`, home.ok ? 'done' : 'warn');
 
   let probeDone = 0;
   const bumpProbe = (msg, detail, status) => {
     probeDone += 1;
-    emit('crawl_files', 16 + probeDone * 4, msg, detail, status);
+    emit('crawl_files', 14 + probeDone * 3, msg, detail, status);
   };
 
-  const [robots, sitemap, llms, oaiBot] = await Promise.all([
+  const [robots, sitemap, llms, botProbeResults, cacheProbe, renderedHome] = await Promise.all([
     fetchRealResource(`${origin}/robots.txt`, undefined, 8000).then((r) => {
       bumpProbe(r.ok ? '已解析 robots.txt 爬虫规则' : `未发现 robots.txt（HTTP ${r.status || '超时'}）`, `${origin}/robots.txt`, r.ok ? 'done' : 'warn');
       return r;
@@ -222,19 +279,50 @@ export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = 
       bumpProbe(valid ? '已检测到 AI 导航文件 llms.txt' : '未配置 llms.txt（可选加分项）', `${origin}/llms.txt`, valid ? 'done' : 'info');
       return r;
     }),
-    fetchRealResource(homepage, 'OAI-SearchBot/1.0 (+https://openai.com/searchbot)', 8000).then((r) => {
-      const blocked = r.status === 403 || r.status === 429 || /cf-challenge|turnstile/i.test(r.text);
-      bumpProbe(blocked ? `模拟 AI 检索爬虫触发防火墙拦截（HTTP ${r.status}）` : `模拟 AI 检索爬虫访问放行（HTTP ${r.status || 200}）`, 'OAI-SearchBot/1.0', blocked ? 'fail' : 'done');
-      return r;
+    Promise.all(AI_BOT_PROBES.map(async (b) => {
+      const r = await fetchRealResource(homepage, b.ua, 7000);
+      const blocked = r.status === 403 || r.status === 429 || /cf-challenge|turnstile|attention required|just a moment/i.test(r.text);
+      return { bot: b.bot, status: r.status, ok: r.ok, blocked };
+    })).then((arr) => {
+      const blk = arr.filter((x) => x.blocked);
+      bumpProbe(blk.length ? `多爬虫实测被拦截：${blk.map((x) => x.bot).join('/')}` : `多 AI 爬虫放行实测通过（${arr.length}/${arr.length}）`, 'OAI-SearchBot / PerplexityBot / ClaudeBot', blk.length ? 'fail' : 'done');
+      return arr;
+    }),
+    probeEdgeCache(homepage).then((cp) => {
+      bumpProbe(cp.blankBody ? '警告：边缘返回 HTTP 200 空正文' : `边缘缓存探测完成（${cp.summary}）`, 'Cache-Control / X-HTML-Cache', cp.blankBody ? 'fail' : 'info');
+      return cp;
+    }),
+    crawlPageLocalFirst(homepage, 10000).then((fc) => {
+      if (fc.ok) {
+        const wc = fc.markdown.split(/\s+/).filter(Boolean).length;
+        bumpProbe(`Crawl4AI 渲染对比完成（渲染正文 ${wc} 词）`, `引擎：${fc.engine}`, 'done');
+        return { renderedWords: wc, engine: fc.engine };
+      }
+      return null;
     }),
   ]);
 
-  const homeAnalysis = analyzeSiteDiagnosis({ homepage, origin, home, robots, sitemap, llms, oaiBot });
+  const llmsCheck = llms.ok && llms.text.trim().length > 30 ? await probeLlmsLinks(llms.text, origin) : null;
+  const factCheck = checkProfileFactConsistency(home.text, profile);
+  const homeAnalysis = analyzeSiteDiagnosis({
+    homepage,
+    origin,
+    templateType: 'home',
+    home,
+    robots,
+    sitemap,
+    llms,
+    botProbes: botProbeResults,
+    llmsCheck,
+    cacheProbe,
+    renderCompare: renderedHome,
+    factCheck,
+  });
   const createdAt = new Date().toISOString();
   let reportPayload;
 
   if (mode === 'single') {
-    emit('analyze', 84, `已完成单页九大维度深度解析（综合 ${homeAnalysis.totalScore} 分）`, `识别 ${homeAnalysis.evidence.schemaTypes.length} 类 Schema`, 'done');
+    emit('analyze', 72, `已完成单页九大维度深度解析（综合 ${homeAnalysis.totalScore} 分）`, `识别 ${homeAnalysis.evidence.schemaTypes.length} 类 Schema`, 'done');
     reportPayload = {
       projectId,
       mode: 'single',
@@ -273,9 +361,20 @@ export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = 
       let finished = 0;
       const batchEntries = await runWithConcurrency(otherTargets, 3, async (target) => {
         const res = await fetchRealResource(target.url, undefined, 10000);
-        const analysis = analyzeSiteDiagnosis({ homepage: target.url, origin, home: res, robots, sitemap, llms, oaiBot });
+        const analysis = analyzeSiteDiagnosis({
+          homepage: target.url,
+          origin,
+          templateType: target.templateType,
+          home: res,
+          robots,
+          sitemap,
+          llms,
+          botProbes: botProbeResults,
+          llmsCheck,
+          factCheck: checkProfileFactConsistency(res.text, profile),
+        });
         finished += 1;
-        const pct = Math.min(90, 50 + Math.round((finished / otherTargets.length) * 38));
+        const pct = Math.min(78, 48 + Math.round((finished / otherTargets.length) * 28));
         emit(
           'analyze',
           pct,
@@ -299,12 +398,48 @@ export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = 
     });
     emit(
       'analyze',
-      94,
+      80,
       `整站聚合完成：实测 ${pageEntries.length} 个模板页，综合得分 ${reportPayload.totalScore} 分`,
       `定位到 ${reportPayload.systemicIssues.length} 项全站模板级共性问题`,
       'done'
     );
   }
+
+  // 方向 2（SEO 站外诊断）与方向 3 站外部分（GEO 站外技术诊断）
+  const checkedUrls = (reportPayload.pageResults || []).map((p) => p.url);
+  if (!checkedUrls.length) checkedUrls.push(home.finalUrl || homepage);
+  let offsite = null;
+  if (includeOffsite) {
+    emit('analyze', 86, '正在执行站外 SEO 权威与 GEO 技术底座诊断…', includePaidDfs ? '含 DataForSEO 外链与高频引用域增强' : '免费档：Bing 索引 + sameAs 核验 + 第三方载体', 'running');
+    try {
+      offsite = await runOffsiteDiagnosis({
+        homepage: home.finalUrl || homepage,
+        profile,
+        pageUrls: checkedUrls,
+        sameAsLinks: homeAnalysis.schemaAudit?.sameAs || [],
+        includePaidDfs,
+      });
+      emit('analyze', 95, '站外 SEO / GEO 技术诊断完成', `${offsite.seoOffsite.summary} · ${offsite.geoOffsiteTech.summary}`, 'done');
+    } catch (err) {
+      emit('analyze', 95, '站外诊断部分异常，已保留站内结果', String(err?.message || err), 'warn');
+    }
+  }
+
+  const assets = buildRecommendedSiteAssets(profile, origin);
+  const seoOnSite = reportPayload.pillarScores?.seoOnSite ?? reportPayload.totalScore;
+  const geoOnSite = reportPayload.pillarScores?.geoOnSite ?? reportPayload.totalScore;
+  const geoOffScore = offsite?.geoOffsiteTech?.score;
+  const geoCombined = geoOffScore != null ? Math.round(geoOnSite * 0.6 + geoOffScore * 0.4) : geoOnSite;
+
+  reportPayload.offsite = offsite;
+  reportPayload.recommendedAssets = assets;
+  reportPayload.pillars = [
+    { key: 'seo_onsite', label: 'SEO 站内技术', score: seoOnSite, status: 'ok', summary: '基础规范 / 可抓取性 / 性能安全 / 模板结构' },
+    { key: 'seo_offsite', label: 'SEO 站外权威', score: offsite?.seoOffsite?.score ?? null, status: offsite?.seoOffsite?.status || 'unknown', summary: offsite?.seoOffsite?.summary || '未探测' },
+    { key: 'geo_tech', label: 'GEO 站内外技术就绪度', score: geoCombined, status: offsite?.geoOffsiteTech?.status === 'ok' ? 'ok' : 'partial', summary: `站内 ${geoOnSite} · 站外技术 ${geoOffScore ?? '未探测'}` },
+    { key: 'geo_visibility', label: 'GEO 站外可见度探测', score: null, status: 'planned', summary: '下一阶段接入多平台实时 Agent 探测（当前请查看「AI 监测」）' },
+  ];
+  reportPayload.durationMs = Math.round(performance.now() - startedAt);
 
   if (!profile.siteUrl && homepage) saveProjectProfile(projectId, { siteUrl: homepage });
 
@@ -315,8 +450,7 @@ export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = 
   writeFileSync(htmlPath, renderDiagnosisHtml(reportPayload), 'utf8');
   writeFileSync(mdPath, renderDiagnosisMarkdown(reportPayload), 'utf8');
 
-  const homeEval = evaluateSinglePageHtml(homepage, home.text, home.status, null);
-  const assets = buildRecommendedSiteAssets(profile, origin);
+  const homeEval = evaluateSinglePageHtml(homepage, home.text, home.status, renderedHome?.renderedWords ?? null);
   saveTechAudit(projectId, {
     siteUrl: homepage,
     totalScore: reportPayload.totalScore,

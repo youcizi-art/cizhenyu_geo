@@ -101,7 +101,11 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     }
 
     setScanTarget(trimmed);
-    const streamUrl = geoApi.diagnosisStreamUrl(projectId, trimmed, { mode: diagMode, forceAgent: diagMode === 'site' && forceAgent });
+    const streamUrl = geoApi.diagnosisStreamUrl(projectId, trimmed, {
+      mode: diagMode,
+      forceAgent: diagMode === 'site' && forceAgent,
+      includePaidDfs,
+    });
     const es = new EventSource(streamUrl);
     eventSourceRef.current = es;
     es.addEventListener('step', (evt) => {
@@ -233,9 +237,13 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
               {diagMode === 'site' ? (
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
                   <input type="checkbox" checked={forceAgent} disabled={scanning} onChange={(e) => setForceAgent(e.target.checked)} />
-                  <span>高级：始终启用 Agent 复核（优先 dsh，次选 opencode）</span>
+                  <span>始终启用 Agent 复核</span>
                 </label>
               ) : null}
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                <input type="checkbox" checked={includePaidDfs} disabled={scanning} onChange={(e) => setIncludePaidDfs(e.target.checked)} />
+                <span>含 DataForSEO 站外反链与共引增强（按量计费）</span>
+              </label>
             </div>
             <div className="dx-flow-bar" style={{ marginTop: 0 }}>
               <span className="dx-flow-step"><span className="dx-flow-num">1</span>抓取源码</span>
@@ -302,6 +310,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           {!scanning && activeSiteReport ? (
             <DiagnosisReportView
               projectId={projectId}
+              siteKey={profile.siteKey}
               reportId={activeSiteReport.id}
               report={activeSiteReport.data}
               onNavigate={onNavigate}

@@ -9,6 +9,7 @@ import { saveDeliverableReport } from '../core/db-records.mjs';
 import { projectReportsDir } from '../core/paths.mjs';
 import {
   probeBingDaily,
+  probeCmsQualityDaily,
   probeGa4Daily,
   probeGeoVisibilityDaily,
   probeGoogleAdsDaily,
@@ -47,6 +48,24 @@ function buildDailyAlerts(sources) {
     }
     if (gsc.strikingQueries?.length) {
       alerts.push({ level: 'yellow', module: 'SEO 冲刺词', title: `发现 ${gsc.strikingQueries.length} 个排名 4–15 位高潜词`, detail: `如「${gsc.strikingQueries[0].query}」（均排第 ${gsc.strikingQueries[0].position} 位），补充问答与内链极易冲进首页。`, actionLabel: '导入问题库', actionTab: 'prompts' });
+    }
+    if (gsc.cannibalization?.length) {
+      const top = gsc.cannibalization[0];
+      alerts.push({ level: 'yellow', module: '内容蚕食', title: `发现 ${gsc.cannibalization.length} 个查询词存在多页争抢排名`, detail: `例如「${top.query}」被 ${top.pageCount} 个页面分散权重（总曝光 ${top.totalImpressions}），建议合并内容或明确 Canonical。`, actionLabel: '去内容工厂调整', actionTab: 'content' });
+    }
+    if (gsc.mobileRankGap >= 5) {
+      alerts.push({ level: 'yellow', module: '移动端断层', title: `移动端平均排名落后桌面端 ${gsc.mobileRankGap} 位`, detail: '建议排查移动端排版、Viewport 与首屏加载性能，避免影响移动优先索引。', actionLabel: '执行站点体检', actionTab: 'diagnosis' });
+    }
+  }
+
+  // 7. CMS 全量实体内容质量
+  const cms = sources.cms?.data;
+  if (cms) {
+    if (cms.duplicateTitles > 0) {
+      alerts.push({ level: 'yellow', module: 'CMS 重复标题', title: `发现 ${cms.duplicateTitles} 组重复标题实体`, detail: `已扫描 ${cms.total} 篇 CMS 实体，重复标题会导致站内关键词内耗。`, actionLabel: '去内容工厂优化', actionTab: 'content' });
+    }
+    if (cms.missingShortAnswer > 0) {
+      alerts.push({ level: 'yellow', module: 'GEO 直答缺口', title: `${cms.missingShortAnswer}/${cms.total} 篇 CMS 实体缺失首屏直答 (short_answer)`, detail: '补充 2–3 句结论型摘要（BLUF）可显著提升 AI 摘录概率。', actionLabel: '去内容工厂翻新', actionTab: 'content' });
     }
   }
 
@@ -182,18 +201,19 @@ export async function runDailyDiagnosis(projectId, options = {}, onProgress = ()
       return res;
     });
 
-  const [gsc, bing, ga4, ads, geo] = await Promise.all([
+  const [gsc, bing, ga4, ads, geo, cms] = await Promise.all([
     track(probeGscDaily(profile, days), 'Google Search Console'),
     track(probeBingDaily(profile), 'Bing Webmaster'),
     track(probeGa4Daily(profile, days), 'Google Analytics (GA4)'),
     track(probeGoogleAdsDaily(days), 'Google Ads'),
     track(probeGeoVisibilityDaily(projectId, includePaidDfs), 'GEO 可见度'),
+    track(probeCmsQualityDaily(profile), 'CMS 内容质量'),
   ]);
 
   const crawl = await track(probeLivePagesCrawlDaily(projectId, profile, gsc.data), '现网渲染巡检 (Crawl4AI)');
 
-  const sourceMap = { gsc, bing, ga4, ads, geo, crawl };
-  const sources = [gsc, bing, ga4, ads, geo, crawl];
+  const sourceMap = { gsc, bing, ga4, ads, geo, cms, crawl };
+  const sources = [gsc, bing, ga4, ads, geo, cms, crawl];
   const alerts = buildDailyAlerts(sourceMap);
   const redCount = alerts.filter((a) => a.level === 'red').length;
   const yellowCount = alerts.filter((a) => a.level === 'yellow').length;

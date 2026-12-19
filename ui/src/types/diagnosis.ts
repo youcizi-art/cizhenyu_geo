@@ -103,6 +103,77 @@ export interface DailyDiagnosisReport {
   }>;
 }
 
+export interface DiagnosisPillarCard {
+  key: 'seo_onsite' | 'seo_offsite' | 'geo_tech' | 'geo_visibility';
+  label: string;
+  score: number | null;
+  status: 'ok' | 'partial' | 'unknown' | 'planned';
+  summary: string;
+}
+
+export interface OffsiteDiagnosisPayload {
+  domain: string;
+  checkedAt: string;
+  includePaidDfs: boolean;
+  seoOffsite: {
+    status: 'ok' | 'partial' | 'unknown';
+    score: number | null;
+    summary: string;
+    backlinks: {
+      rank: number;
+      backlinks: number;
+      referringDomains: number;
+      referringMainDomains: number;
+      brokenBacklinks: number;
+      brokenPages: number;
+      dofollowRatio: number | null;
+      blPerDomain: number;
+    } | null;
+    rankOverview: {
+      organicCount: number;
+      etv: number;
+      top10: number;
+      isNew: number;
+      isLost: number;
+    } | null;
+    competitorBench: Array<{ domain: string; rank: number; referringMainDomains: number; backlinks: number }>;
+    webMentions: {
+      engine: string;
+      query: string;
+      hitCount: number;
+      uniqueDomainsCount: number;
+      domains: string[];
+      samples: Array<{ url: string; title: string; snippet: string }>;
+    } | null;
+    issues: Array<{ level: 'fail' | 'warn'; title: string; action: string }>;
+    errors: string[];
+  };
+  geoOffsiteTech: {
+    status: 'ok' | 'partial' | 'unknown';
+    score: number | null;
+    summary: string;
+    bingIndex: {
+      siteUrl: string;
+      indexedPages: number;
+      crawlErrors: number;
+      sitemapCount: number;
+      checkedUrls: Array<{ url: string; indexed: boolean; httpStatus: number; lastCrawled: string }>;
+      unindexedUrls: string[];
+    } | null;
+    sameAsAudit: Array<{ url: string; domain: string; status: number; reachable: boolean; reciprocal: boolean }>;
+    thirdPartyCarriers: Array<{ key: string; label: string; ok: boolean; count: number; topUrl: string; engine: string }>;
+    citationGap: {
+      keyword: string;
+      totalTopDomains: number;
+      coveredCount: number;
+      coveragePct: number;
+      missingDomains: Array<{ domain: string; mentions: number }>;
+    } | null;
+    issues: Array<{ level: 'fail' | 'warn'; title: string; action: string }>;
+    errors: string[];
+  };
+}
+
 export interface SiteDiagnosisReport {
   projectId: string;
   mode?: 'site' | 'single';
@@ -111,6 +182,11 @@ export interface SiteDiagnosisReport {
   createdAt: string;
   durationMs: number;
   totalScore: number;
+  pillarScores?: { seoOnSite: number; geoOnSite: number };
+  pillars?: DiagnosisPillarCard[];
+  offsite?: OffsiteDiagnosisPayload | null;
+  recommendedAssets?: { llmsTxt: string; jsonLd: string };
+  botProbes?: Array<{ bot: string; status: number; ok: boolean; blocked: boolean }>;
   siteSummary?: {
     mode: 'site' | 'single';
     totalDiscovered: number;
@@ -150,6 +226,8 @@ export interface SiteDiagnosisReport {
     ttfbMs: number;
     htmlSizeKb: number;
     effectiveWords: number;
+    renderedWords?: number | null;
+    ssrRatio?: number | null;
     readingMinutes?: number;
     h1Count?: number;
     h2Count?: number;
@@ -158,6 +236,8 @@ export interface SiteDiagnosisReport {
     h1: string;
     htmlLang: string;
     schemaTypes: string[];
+    sameAsLinks?: string[];
+    aiDirectives?: string[];
     missingSchemaCount?: number;
     metaMissing?: string[];
     robotsFound: boolean;

@@ -225,12 +225,21 @@ test('九维真实站点诊断分析器：准确解析 HTML / Schema / 协议信
   });
 
   assert.equal(res.categories.length, 9, '必须输出完整 9 大维度');
+  assert.ok(res.pillarScores?.seoOnSite >= 0 && res.pillarScores?.geoOnSite >= 0, '必须输出站内 SEO / GEO 独立双柱分');
   assert.ok(res.totalScore >= 65 && res.totalScore <= 100);
   assert.equal(res.funnel.length, 5);
   assert.equal(res.evidence.statusCode, 200);
   assert.equal(res.evidence.htmlLang, 'zh-CN');
   assert.ok(res.evidence.schemaTypes.includes('Organization'));
   assert.ok(Array.isArray(res.recommendations));
+
+  // 模板感知豁免校验：首页不应再考核 Article/Product/HowTo/QAPage
+  const homeCoreKeys = res.categories.find((c) => c.key === 'core').items.map((i) => i.key);
+  const homeSchemaKeys = res.categories.find((c) => c.key === 'schema').items.map((i) => i.key);
+  assert.equal(homeCoreKeys.includes('schema_article'), false, '首页应豁免 Article Schema');
+  assert.equal(homeCoreKeys.includes('schema_product'), false, '首页应豁免 Product Schema');
+  assert.equal(homeSchemaKeys.includes('howto'), false, '首页应豁免 HowTo Schema');
+  assert.equal(homeSchemaKeys.includes('qapage'), false, '首页应豁免 QAPage Schema');
 
   // 模板规则分类器校验：标准路径高置信度，扁平路径标记为 unknown 供 Agent 兜底
   assert.equal(classifyUrlByRule('https://example.com/products/cnc-500', 'CNC 500').templateType, 'product');

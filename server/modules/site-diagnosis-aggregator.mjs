@@ -41,12 +41,22 @@ export function aggregateWholeSiteDiagnosis({ projectId, homepage, hostname, dur
   const grade = gradeFromScore(totalScore);
 
   // 2. 合并九大维度平均分（保留首页细项结构，同时把分数更新为整站均值）
-  const categories = baseAnalysis.categories.map((cat, idx) => {
+  const categories = baseAnalysis.categories.map((cat) => {
     const avgScore = Math.round(
-      pageEntries.reduce((s, e) => s + (e.analysis.categories[idx]?.score ?? cat.score), 0) / Math.max(1, totalPages)
+      pageEntries.reduce((s, e) => {
+        const hit = e.analysis.categories.find((c) => c.key === cat.key);
+        return s + (hit?.score ?? cat.score);
+      }, 0) / Math.max(1, totalPages)
     );
     return { ...cat, score: avgScore };
   });
+
+  // 2.1 合并整站站内双柱分（SEO 站内 / GEO 站内）
+  const catAvgMap = Object.fromEntries(categories.map((c) => [c.key, c.score]));
+  const pillarScores = {
+    seoOnSite: Math.round(catAvgMap.basic * 0.35 + catAvgMap.crawl * 0.35 + catAvgMap.perf * 0.2 + catAvgMap.social * 0.1),
+    geoOnSite: Math.round(catAvgMap.access * 0.28 + catAvgMap.core * 0.22 + catAvgMap.schema * 0.2 + catAvgMap.cite * 0.18 + catAvgMap.local * 0.12),
+  };
 
   // 3. 识别「全站模板级共性缺陷」（同一检测项在 >= 50% 页面均未通过）
   const issueBuckets = new Map();
@@ -164,6 +174,7 @@ export function aggregateWholeSiteDiagnosis({ projectId, homepage, hostname, dur
     createdAt,
     durationMs,
     totalScore,
+    pillarScores,
     grade,
     priorityAction,
     categories,
@@ -171,6 +182,7 @@ export function aggregateWholeSiteDiagnosis({ projectId, homepage, hostname, dur
     roadmap,
     schemaAudit: {
       detected: allDetectedSchemas,
+      sameAs: baseAnalysis.schemaAudit?.sameAs || [],
       missing: baseAnalysis.schemaAudit?.missing.filter((m) => !allDetectedSchemas.some((d) => d.toLowerCase().includes(m.type.toLowerCase()))) || [],
     },
     siteSummary: {

@@ -98,6 +98,7 @@ import {
 } from './server/modules/prompt-hub.mjs';
 import { buildDiagnosisDeliverable, buildMonthlyDeliverable } from './server/modules/report-builder.mjs';
 import { runDailyDiagnosis } from './server/modules/daily-diagnosis-engine.mjs';
+import { importMissingCitationDomains, submitBingIndexNowBatch } from './server/modules/offsite-diagnosis-engine.mjs';
 import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/modules/site-auditor.mjs';
 import { runLiveSiteDiagnosis } from './server/modules/site-diagnosis-engine.mjs';
 import {
@@ -432,10 +433,11 @@ const POST_ROUTES = {
   '/api/seo/import-gsc-prompts': async (body) => importGscQueriesToPrompts(requireProjectId(body), body),
   '/api/diagnosis/run': async (body) =>
     runLiveSiteDiagnosis(requireProjectId(body), String(body.url || ''), undefined, {
-      mode: body.mode === 'site' ? 'site' : 'single',
-      forceAgent: Boolean(body.forceAgent),
-      maxPages: body.maxPages,
+      mode: body.mode === 'site' ? 'site' : 'single', forceAgent: Boolean(body.forceAgent),
+      includeOffsite: body.includeOffsite !== false, includePaidDfs: Boolean(body.includePaidDfs), maxPages: body.maxPages,
     }),
+  '/api/diagnosis/bing-submit': async (body) => submitBingIndexNowBatch(body),
+  '/api/diagnosis/import-authority': async (body) => importMissingCitationDomains(requireProjectId(body), body.domains),
   '/api/diagnosis/daily/run': async (body) =>
     runDailyDiagnosis(requireProjectId(body), { siteUrl: body.url || body.siteUrl || '', days: body.days, includePaidDfs: Boolean(body.includePaidDfs) }),
   '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
@@ -495,6 +497,8 @@ async function handleApi(req, res, urlObj) {
     const targetUrl = String(urlObj.searchParams.get('url') || '').trim();
     const mode = urlObj.searchParams.get('mode') === 'site' ? 'site' : 'single';
     const forceAgent = urlObj.searchParams.get('forceAgent') === '1' || urlObj.searchParams.get('forceAgent') === 'true';
+    const includePaidDfs = urlObj.searchParams.get('includePaidDfs') === '1' || urlObj.searchParams.get('includePaidDfs') === 'true';
+    const includeOffsite = urlObj.searchParams.get('includeOffsite') !== '0';
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
@@ -509,7 +513,7 @@ async function handleApi(req, res, urlObj) {
       return res.end();
     }
     try {
-      const result = await runLiveSiteDiagnosis(pid, targetUrl, (step) => sendEvent('step', step), { mode, forceAgent });
+      const result = await runLiveSiteDiagnosis(pid, targetUrl, (step) => sendEvent('step', step), { mode, forceAgent, includePaidDfs, includeOffsite });
       sendEvent('done', result);
     } catch (err) {
       sendEvent('diag_error', { error: String(err?.message || err) });

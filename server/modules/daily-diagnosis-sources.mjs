@@ -76,11 +76,13 @@ export async function probeGscDaily(profile, days = 7) {
     } catch {
       // 查列表失败时保留推导属性
     }
-    const [currPagesRaw, prevPagesRaw, currQueriesRaw, sitemapsRaw] = await Promise.all([
+    const [currPagesRaw, prevPagesRaw, currQueriesRaw, sitemapsRaw, qpRaw, breakdownRaw] = await Promise.all([
       callMcpTool('gsc', 'gsc_query', { site_url: prop, start_date: win.currStart, end_date: win.currEnd, dimensions: ['page'], row_limit: 50 }, 30000).then(unwrapMcpResult),
       callMcpTool('gsc', 'gsc_query', { site_url: prop, start_date: win.prevStart, end_date: win.prevEnd, dimensions: ['page'], row_limit: 50 }, 30000).then(unwrapMcpResult),
       callMcpTool('gsc', 'gsc_query', { site_url: prop, start_date: win.currStart, end_date: win.currEnd, dimensions: ['query'], row_limit: 60 }, 30000).then(unwrapMcpResult),
       callMcpTool('gsc', 'gsc_sitemaps', { site_url: prop }, 20000).then(unwrapMcpResult).catch(() => null),
+      callMcpTool('gsc', 'gsc_query', { site_url: prop, start_date: win.currStart, end_date: win.currEnd, dimensions: ['query', 'page'], row_limit: 120 }, 30000).then(unwrapMcpResult).catch(() => null),
+      callMcpTool('gsc', 'gsc_breakdown', { site_url: prop, days }, 20000).then(unwrapMcpResult).catch(() => null),
     ]);
 
     const currPages = normalizeGscRows(currPagesRaw);
@@ -122,11 +124,37 @@ export async function probeGscDaily(profile, days = 7) {
       : [];
     const sitemapErrors = sitemaps.reduce((s, sm) => s + Number(sm?.errors || 0), 0);
 
+    // 关键词蚕食检测（同一高曝光词被 ≥2 个 URL 分流）
+    const qpRows = qpRaw?.rows || qpRaw?.data?.rows || qpRaw?.result?.rows || (Array.isArray(qpRaw) ? qpRaw : []);
+    const byQuery = new Map();
+    for (const r of qpRows) {
+      if (!Array.isArray(r.keys) || r.keys.length < 2) continue;
+      const q = String(r.keys[0] || '');
+      const u = String(r.keys[1] || '');
+      if (!q || !u) continue;
+      const list = byQuery.get(q) || [];
+      list.push({ url: u, clicks: Number(r.clicks || 0), impressions: Number(r.impressions || 0), position: Number(r.position || 0) });
+      byQuery.set(q, list);
+    }
+    const cannibalization = [...byQuery.entries()]
+      .filter(([, arr]) => arr.length >= 2 && arr.reduce((s, x) => s + x.impressions, 0) >= 30)
+      .map(([query, pages]) => ({ query, pageCount: pages.length, totalImpressions: pages.reduce((s, x) => s + x.impressions, 0), pages: pages.sort((a, b) => b.impressions - a.impressions).slice(0, 3) }))
+      .sort((a, b) => b.totalImpressions - a.totalImpressions)
+      .slice(0, 5);
+
+    // 移动 / 桌面排名断层检测
+    const devRows = breakdownRaw?.device || breakdownRaw?.devices || breakdownRaw?.by_device || [];
+    const desktopRow = Array.isArray(devRows) ? devRows.find((d) => /desktop/i.test(String(d?.key || d?.keys?.[0] || d?.device || ''))) : null;
+    const mobileRow = Array.isArray(devRows) ? devRows.find((d) => /mobile/i.test(String(d?.key || d?.keys?.[0] || d?.device || ''))) : null;
+    const mobileRankGap = desktopRow && mobileRow
+      ? Number((Number(mobileRow.position || 0) - Number(desktopRow.position || 0)).toFixed(1))
+      : 0;
+
     return {
       id: 'gsc',
       name: 'Google Search Console',
       status: 'ok',
-      summary: `近 ${days} 天点击 ${sumClicks}（${pctDelta(sumClicks, prevClicks) >= 0 ? '+' : ''}${pctDelta(sumClicks, prevClicks)}%），曝光 ${sumImpr}，CTR ${avgCtr}%`,
+      summary: `近 ${days} 天点击 ${sumClicks}（${pctDelta(sumClicks, prevClicks) >= 0 ? '+' : ''}${pctDelta(sumClicks, prevClicks)}%），曝光 ${sumImpr}，CTR ${avgCtr}%${cannibalization.length ? ` · 蚕食词 ${cannibalization.length}` : ''}`,
       data: {
         property: prop,
         clicks: sumClicks,
@@ -141,6 +169,8 @@ export async function probeGscDaily(profile, days = 7) {
         decliningPages,
         lowCtrPages,
         strikingQueries,
+        cannibalization,
+        mobileRankGap,
         topPages: currPages.slice(0, 10),
       },
     };
@@ -470,4 +500,50 @@ export async function probeLivePagesCrawlDaily(projectId, profile, gscData) {
     summary: `抽检 ${checks.length} 个核心页（引擎：${usedEngine === 'crawl4ai' ? '本地 Crawl4AI' : 'Firecrawl 兜底'}），正常 ${checks.length - failed.length} 页`,
     data: { checks, failedCount: failed.length, engine: usedEngine },
   };
+}
+
+/**
+ * 直读 CMS 实体质量（检查重复标题、Meta Description / short_answer BLUF 缺失率）
+ */
+export async function probeCmsQualityDaily(profile) {
+  const siteKey = String(profile?.siteKey || '').trim();
+  if (!siteKey) {
+    return { id: 'cms', name: 'CMS 全量内容质量', status: 'unconfigured', summary: '未绑定磁帧鱼 CMS siteKey', data: null };
+  }
+  try {
+    const allItems = [];
+    for (const logical of ['product', 'article']) {
+      try {
+        const res = unwrapMcpResult(await callMcpTool('cmsmcp', 'cms_entities_list', { siteKey, logical, pageSize: 50 }, 10000));
+        const items = Array.isArray(res?.items) ? res.items : Array.isArray(res?.docs) ? res.docs : Array.isArray(res) ? res : [];
+        for (const it of items) allItems.push({ logical, ...it });
+      } catch {
+        // 单个集合不存在忽略
+      }
+    }
+    if (!allItems.length) {
+      return { id: 'cms', name: 'CMS 全量内容质量', status: 'unconfigured', summary: `CMS 站点 ${siteKey} 暂无产品/文章实体`, data: null };
+    }
+    const titleCounts = new Map();
+    let missingDesc = 0;
+    let missingShortAnswer = 0;
+    for (const it of allItems) {
+      const data = it.data || it;
+      const title = String(data.title || data.seo_title || data.name || '').trim().toLowerCase();
+      if (title) titleCounts.set(title, (titleCounts.get(title) || 0) + 1);
+      if (!String(data.seo_description || data.summary || data.excerpt || '').trim()) missingDesc += 1;
+      if (!String(data.short_answer || it._geo?.short_answer || '').trim()) missingShortAnswer += 1;
+    }
+    const duplicateTitles = [...titleCounts.values()].filter((c) => c > 1).length;
+    return {
+      id: 'cms',
+      name: 'CMS 全量内容质量',
+      status: 'ok',
+      summary: `扫描 ${allItems.length} 篇实体 · 缺摘要 ${missingDesc} · 缺直答(short_answer) ${missingShortAnswer} · 重复标题 ${duplicateTitles}`,
+      data: { total: allItems.length, missingDesc, missingShortAnswer, duplicateTitles },
+    };
+  } catch (err) {
+    const c = classifyAuthError(err);
+    return { id: 'cms', name: 'CMS 全量内容质量', status: c.status, summary: c.message, data: null };
+  }
 }
