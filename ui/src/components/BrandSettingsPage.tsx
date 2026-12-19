@@ -83,8 +83,8 @@ export function BrandSettingsPage({
     <div>
       <div className="gf-page-head">
         <div>
-          <h1 className="gf-page-title">连接与品牌基准资料</h1>
-          <p className="gf-page-desc">当前项目独立存储（home/projects/{profile.projectId}/geo.sqlite），与其他项目完全隔离。</p>
+          <h1 className="gf-page-title">项目信息</h1>
+          <p className="gf-page-desc">品牌基准与连接配置独立存储于 home/projects/{profile.projectId}/geo.sqlite，与其他项目完全隔离。</p>
         </div>
         <div className="gf-row">
           <button type="button" className="gf-btn" disabled={!bridgeConnected || Boolean(busyAction)} onClick={onSyncArtifacts}>从工件池导入</button>

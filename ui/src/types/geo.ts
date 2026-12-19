@@ -1,13 +1,16 @@
 export type TabKey =
   | 'overview'
+  | 'brand'
   | 'diagnosis'
-  | 'prompts'
-  | 'knowledge'
   | 'tech'
+  | 'prompts'
+  | 'competitors'
+  | 'knowledgeBase'
   | 'content'
-  | 'authority'
-  | 'monitor'
-  | 'brand';
+  | 'templates'
+  | 'media'
+  | 'news'
+  | 'monitor';
 
 export interface ProjectSummary {
   id: string;

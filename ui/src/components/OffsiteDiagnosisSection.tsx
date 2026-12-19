@@ -63,7 +63,7 @@ export function OffsiteDiagnosisSection({
     setImportingAuth(true);
     try {
       const res = await geoApi.importAuthorityDomains(projectId, missing);
-      onNotify?.('ok', `已导入 ${res.added} 个缺失的 AI 高频引用信源至「外部权威」工单`);
+      onNotify?.('ok', `已导入 ${res.added} 个缺失的 AI 高频引用信源至渠道发布工单`);
     } catch (err) {
       onNotify?.('err', String((err as Error)?.message || err));
     } finally {
@@ -257,7 +257,7 @@ export function OffsiteDiagnosisSection({
                   </span>
                   {geo.citationGap.missingDomains.length > 0 ? (
                     <button type="button" className="gf-btn sm" disabled={importingAuth} onClick={() => void handleImportAuthority()}>
-                      {importingAuth ? '导入中…' : '导入外部权威工单'}
+                      {importingAuth ? '导入中…' : '导入渠道发布工单'}
                     </button>
                   ) : null}
                 </div>
@@ -270,8 +270,8 @@ export function OffsiteDiagnosisSection({
               </div>
             ))}
             <div style={{ marginTop: 8 }}>
-              <button type="button" className="gf-btn sm" onClick={() => onNavigate('authority')}>
-                前往「外部权威」跟进站外拓展 →
+              <button type="button" className="gf-btn sm" onClick={() => onNavigate('media')}>
+                前往「自媒体」跟进站外拓展 →
               </button>
             </div>
           </section>

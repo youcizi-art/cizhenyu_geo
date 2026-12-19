@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { geoApi } from './api/geoApi';
-import { AuthorityPage } from './components/AuthorityPage';
 import { BrandSettingsPage } from './components/BrandSettingsPage';
 import { ContentPage } from './components/ContentPage';
 import { DiagnosisPage } from './components/DiagnosisPage';
-import { KnowledgePage } from './components/KnowledgePage';
 import { OverviewPage } from './components/OverviewPage';
+import { PlaceholderPage } from './components/PlaceholderPage';
 import { QuestionsPage } from './components/QuestionsPage';
 import { SidebarNav } from './components/SidebarNav';
 import { SiteCheckPage } from './components/SiteCheckPage';
@@ -116,20 +115,19 @@ export function App() {
                 />
               )}
 
-              {activeTab === 'knowledge' && (
-                <KnowledgePage
-                  projectId={pid}
-                  profile={workspace.profile}
-                  entities={workspace.entities}
-                  atomicFacts={workspace.atomicFacts}
-                  busyAction={ws.busyAction}
-                  onUpsertFact={(fact) => void ws.runAction('fact', () => geoApi.upsertFact(pid, fact), '原子事实卡已保存')}
-                  onDeleteFact={(id) => void ws.runAction('delFact', () => geoApi.deleteFact(pid, id), '已删除事实')}
-                  onUpsertEntity={(ent) => void ws.runAction('ent', () => geoApi.upsertEntity(pid, ent), '实体已保存')}
-                  onDeleteEntity={(id) => void ws.runAction('delEnt', () => geoApi.deleteEntity(pid, id), '已删除实体')}
-                  onBuildEntityPack={() => ws.runAction('knowledgeEntity', () => geoApi.buildKnowledgePack(pid), '跨源一致性检查完成')}
-                  onSyncFromCms={() => void ws.runAction('kbSync', () => geoApi.kbSyncFromCms(pid), '已从 CMS 同步至 CRM 知识库')}
-                  onNotify={ws.notify}
+              {activeTab === 'competitors' && (
+                <PlaceholderPage
+                  title="竞品分析"
+                  description="对比竞品在 AI 搜索中的提及、引用与内容布局，定位可追赶的可见度缺口。"
+                  hints={['竞品清单与对标维度', 'AI 答案中的竞品出现频次', '可攻击的内容/信源机会']}
+                />
+              )}
+
+              {activeTab === 'knowledgeBase' && (
+                <PlaceholderPage
+                  title="知识库"
+                  description="沉淀品牌事实、产品参数与可引用资料，为内容创作与 AI 回答提供可靠真源。"
+                  hints={['品牌与产品知识条目', '事实卡与出处核验', '与 CRM / CMS 知识同步']}
                 />
               )}
 
@@ -159,14 +157,27 @@ export function App() {
                 />
               )}
 
-              {activeTab === 'authority' && (
-                <AuthorityPage
-                  workspace={workspace}
-                  busyAction={ws.busyAction}
-                  onScoutAuthority={() => void ws.runAction('authorityScout', () => geoApi.scoutAuthority(pid), '已完成外部信源聚合与提及扫描')}
-                  onUpsertOrder={(order) => void ws.runAction('order', () => geoApi.upsertWorkOrder(pid, order), '工单已保存')}
-                  onDeleteOrder={(id) => void ws.runAction('delOrder', () => geoApi.deleteWorkOrder(pid, id), '工单已删除')}
-                  onOpenUrl={(url) => void geoApi.openUrl(url)}
+              {activeTab === 'templates' && (
+                <PlaceholderPage
+                  title="模板生成"
+                  description="按场景快速生成可复用的内容模板，降低内容工厂起稿成本。"
+                  hints={['问答 / 对比 / 指南等模板库', '按行业与语种一键套用', '输出可直接进入内容工厂精修']}
+                />
+              )}
+
+              {activeTab === 'media' && (
+                <PlaceholderPage
+                  title="自媒体"
+                  description="规划并跟进品牌在自媒体渠道的发布与曝光，沉淀可引用的第三方提及。"
+                  hints={['渠道账号与发布计划', '外发工单与上线回执', '与 AI 引用源联动跟进']}
+                />
+              )}
+
+              {activeTab === 'news' && (
+                <PlaceholderPage
+                  title="新闻源"
+                  description="管理新闻与行业媒体投放线索，提升品牌在权威信息源中的可引用度。"
+                  hints={['目标媒体与选题清单', '投稿 / 通稿进度跟踪', '上线 URL 与引用效果回传']}
                 />
               )}
 

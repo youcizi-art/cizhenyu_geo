@@ -345,7 +345,7 @@ export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNa
             </div>
             <div className="gf-row" style={{ gap: 8 }}>
               <button type="button" className="gf-btn sm" onClick={() => onNavigate('content')}>去优化内容</button>
-              <button type="button" className="gf-btn sm" onClick={() => onNavigate('knowledge')}>完善品牌实体</button>
+              <button type="button" className="gf-btn sm" onClick={() => onNavigate('knowledgeBase')}>完善知识库</button>
             </div>
           </div>
           <div className="dx-three-col">

@@ -29,7 +29,7 @@ export function SiteCheckPage({ profile, audit, busyAction, onRunAudit, onWriteL
     <div>
       <div className="gf-page-head">
         <div>
-          <h1 className="gf-page-title">04 · 网站技术与多页 AI 可读性审计</h1>
+          <h1 className="gf-page-title">AEO 诊断 · 多页 AI 可读性审计</h1>
           <p className="gf-page-desc">精准区分检索/引用爬虫与训练控制爬虫，检测 WAF 拦截、客户端 JS 遮蔽及多页 Schema 覆盖。</p>
         </div>
       </div>
