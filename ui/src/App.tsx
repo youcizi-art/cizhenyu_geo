@@ -34,8 +34,13 @@ export function App() {
   const runningJobs = workspace?.jobs.filter((j) => j.status === 'running') || [];
 
   return (
-    <div className="gf-layout">
-      {ws.notice && <div className={`gf-toast ${ws.notice.type}`}>{ws.notice.text}</div>}
+    <>
+      {ws.notice ? (
+        <div className={`gf-toast ${ws.notice.type}`} role="status" aria-live="polite">
+          {ws.notice.text}
+        </div>
+      ) : null}
+      <div className="gf-layout">
       <SidebarNav
         activeTab={activeTab}
         projects={projects}
@@ -198,6 +203,14 @@ export function App() {
                 />
               )}
 
+              {activeTab === 'strategy' && (
+                <PlaceholderPage
+                  title="优化策略"
+                  description="基于诊断、监测与竞品洞察，沉淀可执行的 GEO 优化策略与优先级清单。"
+                  hints={['按问题优先级排序行动项', '内容 / 技术 / 渠道策略组合', '跟踪策略执行进度与效果']}
+                />
+              )}
+
               {activeTab === 'brand' && (
                 <BrandSettingsPage
                   profile={workspace.profile}
@@ -213,5 +226,6 @@ export function App() {
         </main>
       </div>
     </div>
+    </>
   );
 }

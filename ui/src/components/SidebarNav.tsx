@@ -115,6 +115,12 @@ const TAB_ICONS: Record<TabKey, ReactNode> = {
       <path d="m19 9-5 5-4-4-3 3" />
     </NavIcon>
   ),
+  strategy: (
+    <NavIcon>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </NavIcon>
+  ),
 };
 
 const NAV_GROUPS: Array<{
@@ -154,7 +160,10 @@ const NAV_GROUPS: Array<{
   },
   {
     title: '执行与监测',
-    items: [{ key: 'monitor', label: 'AI 监测' }],
+    items: [
+      { key: 'monitor', label: 'AI 监测' },
+      { key: 'strategy', label: '优化策略' },
+    ],
   },
 ];
 

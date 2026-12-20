@@ -10,7 +10,8 @@ export type TabKey =
   | 'templates'
   | 'media'
   | 'news'
-  | 'monitor';
+  | 'monitor'
+  | 'strategy';
 
 export interface ProjectSummary {
   id: string;

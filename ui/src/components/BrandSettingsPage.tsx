@@ -26,9 +26,6 @@ export function BrandSettingsPage({
   const [aliases, setAliases] = useState(profile.brandAliases.join(', '));
   const [excludes, setExcludes] = useState(profile.brandExcludes.join(', '));
   const [siteUrl, setSiteUrl] = useState(profile.siteUrl);
-  const [siteKey, setSiteKey] = useState(profile.siteKey);
-  const [crmSiteId, setCrmSiteId] = useState(profile.crmSiteId);
-  const [gscProperty, setGscProperty] = useState(profile.gscProperty);
   const [industry, setIndustry] = useState(profile.industry);
   const [countries, setCountries] = useState(profile.targetCountries.join(', '));
   const [products, setProducts] = useState(toLines(profile.coreProducts));
@@ -44,9 +41,6 @@ export function BrandSettingsPage({
     setAliases(profile.brandAliases.join(', '));
     setExcludes(profile.brandExcludes.join(', '));
     setSiteUrl(profile.siteUrl);
-    setSiteKey(profile.siteKey);
-    setCrmSiteId(profile.crmSiteId);
-    setGscProperty(profile.gscProperty);
     setIndustry(profile.industry);
     setCountries(profile.targetCountries.join(', '));
     setProducts(toLines(profile.coreProducts));
@@ -64,9 +58,6 @@ export function BrandSettingsPage({
       brandAliases: fromComma(aliases),
       brandExcludes: fromComma(excludes),
       siteUrl: siteUrl.trim(),
-      siteKey: siteKey.trim(),
-      crmSiteId: crmSiteId.trim(),
-      gscProperty: gscProperty.trim(),
       industry: industry.trim(),
       targetCountries: fromComma(countries).map((c) => c.toUpperCase()),
       coreProducts: fromLines(products),
@@ -84,7 +75,6 @@ export function BrandSettingsPage({
       <div className="gf-page-head">
         <div>
           <h1 className="gf-page-title">项目信息</h1>
-          <p className="gf-page-desc">品牌基准与连接配置独立存储于 home/projects/{profile.projectId}/geo.sqlite，与其他项目完全隔离。</p>
         </div>
         <div className="gf-row">
           <button type="button" className="gf-btn" disabled={!bridgeConnected || Boolean(busyAction)} onClick={onSyncArtifacts}>从工件池导入</button>
@@ -100,13 +90,6 @@ export function BrandSettingsPage({
           <div className="gf-field"><label>品牌别名（英文逗号分隔）</label><input className="gf-input" value={aliases} onChange={(e) => setAliases(e.target.value)} /></div>
           <div className="gf-field"><label>重名排除词（防误判，英文逗号分隔）</label><input className="gf-input" value={excludes} onChange={(e) => setExcludes(e.target.value)} placeholder="如同名无关公司或地名" /></div>
           <div className="gf-field"><label>独立站官网 URL</label><input className="gf-input" value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} /></div>
-          <div className="gf-field"><label>CMS siteKey / CRM site_id / GSC Property</label>
-            <div className="gf-row" style={{ gap: 6 }}>
-              <input className="gf-input" value={siteKey} onChange={(e) => setSiteKey(e.target.value)} placeholder="siteKey" />
-              <input className="gf-input" value={crmSiteId} onChange={(e) => setCrmSiteId(e.target.value)} placeholder="crmSiteId" />
-              <input className="gf-input" value={gscProperty} onChange={(e) => setGscProperty(e.target.value)} placeholder="sc-domain:..." />
-            </div>
-          </div>
           <div className="gf-field"><label>行业与出口目标国（如 US, DE, GB）</label>
             <div className="gf-row" style={{ gap: 6 }}>
               <input className="gf-input" value={industry} onChange={(e) => setIndustry(e.target.value)} placeholder="行业" />
