@@ -1,4 +1,5 @@
 import type {
+  AeoTask,
   AtomicFact,
   AuthorityWorkOrder,
   BootstrapResponse,
@@ -213,6 +214,17 @@ export const geoApi = {
   },
   deleteWorkOrder(projectId: string, id: string) {
     return post<{ ok: boolean }>('/api/authority/order/delete', { projectId, id });
+  },
+
+  // AEO 评测任务
+  listAeoTasks(projectId: string) {
+    return post<{ tasks: AeoTask[] }>('/api/aeo/tasks/list', { projectId });
+  },
+  upsertAeoTask(projectId: string, task: Partial<AeoTask>) {
+    return post<{ task: AeoTask; tasks: AeoTask[]; profile: ProjectProfile }>('/api/aeo/tasks/upsert', { projectId, task });
+  },
+  deleteAeoTask(projectId: string, id: string) {
+    return post<{ tasks: AeoTask[] }>('/api/aeo/tasks/delete', { projectId, id });
   },
 
   // CRM KB & SEO & 报告

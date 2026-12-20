@@ -348,6 +348,26 @@ export interface SeoSnapshot {
   fetchedAt: string;
 }
 
+export interface AeoCompetitorItem {
+  name: string;
+  url: string;
+}
+
+export type AeoTaskRegion = 'domestic' | 'international';
+export type AeoTaskStatus = 'draft' | 'pending_eval' | 'running' | 'done' | 'failed';
+
+export interface AeoTask {
+  id: string;
+  brandName: string;
+  siteUrl: string;
+  competitors: AeoCompetitorItem[];
+  region: AeoTaskRegion;
+  models: string[];
+  status: AeoTaskStatus | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface WorkspaceSnapshot {
   projectId: string;
   profile: ProjectProfile;
@@ -368,6 +388,7 @@ export interface WorkspaceSnapshot {
   jobs: ModelJob[];
   seo: SeoSnapshot;
   reports: DeliverableReport[];
+  aeoTasks?: AeoTask[];
 }
 
 export interface BootstrapResponse {

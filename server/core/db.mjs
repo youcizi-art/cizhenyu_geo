@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { projectDbPath, sanitizeProjectId } from './paths.mjs';
 
 const dbPool = new Map();
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 export function nowIso() {
   return new Date().toISOString();
@@ -281,6 +281,18 @@ function initSchema(db) {
       md_path TEXT NOT NULL DEFAULT '',
       artifact_mode TEXT NOT NULL DEFAULT 'local_only',
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS aeo_tasks (
+      id TEXT PRIMARY KEY,
+      brand_name TEXT NOT NULL DEFAULT '',
+      site_url TEXT NOT NULL DEFAULT '',
+      competitors_json TEXT NOT NULL DEFAULT '[]',
+      region TEXT NOT NULL DEFAULT 'domestic',
+      models_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'draft',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
     );
   `);
 

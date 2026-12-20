@@ -33,11 +33,13 @@ import {
   upsertBrandEntity,
 } from './server/core/db-queries.mjs';
 import {
+  deleteAeoTask,
   deleteAuthorityWorkOrder,
   deleteContentDraft,
   deleteDeliverableReport,
   getLatestTechAudit,
   getSeoSnapshot,
+  listAeoTasks,
   listAuthorityWorkOrders,
   listCitationSources,
   listContentDrafts,
@@ -48,6 +50,7 @@ import {
   listOwnedPages,
   overrideMonitorSample,
   updateModelJob,
+  upsertAeoTask,
   upsertAuthorityWorkOrder,
   upsertContentDraft,
 } from './server/core/db-records.mjs';
@@ -277,6 +280,7 @@ export function buildWorkspaceSnapshot(projectId) {
     jobs: listModelJobs(projectId, 12),
     seo: getSeoSnapshot(projectId),
     reports: listDeliverableReports(projectId, 12),
+    aeoTasks: listAeoTasks(projectId, 100),
   };
 }
 
@@ -409,6 +413,36 @@ const POST_ROUTES = {
   '/api/authority/scout': async (body) => scoutAuthoritySources(requireProjectId(body), body),
   '/api/authority/order/upsert': async (body) => ({ workOrders: upsertAuthorityWorkOrder(requireProjectId(body), body.order || body) }),
   '/api/authority/order/delete': async (body) => { deleteAuthorityWorkOrder(requireProjectId(body), String(body.id || '')); return {}; },
+
+  // AEO 评测任务
+  '/api/aeo/tasks/list': async (body) => ({ tasks: listAeoTasks(requireProjectId(body), Number(body.limit) || 100) }),
+  '/api/aeo/tasks/upsert': async (body) => {
+    const projectId = requireProjectId(body);
+    const task = upsertAeoTask(projectId, body.task || body);
+    const competitors = Array.isArray(task.competitors) ? task.competitors : [];
+    if (competitors.length) {
+      const profile = getProjectProfile(projectId);
+      const merged = new Set((profile.competitors || []).map((x) => String(x || '').trim()).filter(Boolean));
+      for (const c of competitors) {
+        if (c.name) merged.add(c.name);
+        if (c.url) {
+          try {
+            const raw = /^https?:\/\//i.test(c.url) ? c.url : `https://${c.url}`;
+            const host = new URL(raw).hostname.replace(/^www\./i, '');
+            if (host) merged.add(host);
+          } catch {
+            merged.add(c.url);
+          }
+        }
+      }
+      saveProjectProfile(projectId, { competitors: [...merged].slice(0, 50) });
+    }
+    return { task, tasks: listAeoTasks(projectId, 100), profile: getProjectProfile(projectId) };
+  },
+  '/api/aeo/tasks/delete': async (body) => {
+    deleteAeoTask(requireProjectId(body), String(body.id || ''));
+    return { tasks: listAeoTasks(requireProjectId(body), 100) };
+  },
 
   // CRM 知识库
   '/api/kb/search': async (body) => {

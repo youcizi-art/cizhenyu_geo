@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { geoApi } from './api/geoApi';
 import { BrandSettingsPage } from './components/BrandSettingsPage';
+import { CompetitorsPage } from './components/CompetitorsPage';
 import { ContentPage } from './components/ContentPage';
 import { DiagnosisPage } from './components/DiagnosisPage';
 import { OverviewPage } from './components/OverviewPage';
@@ -120,13 +121,7 @@ export function App() {
                 />
               )}
 
-              {activeTab === 'competitors' && (
-                <PlaceholderPage
-                  title="竞品分析"
-                  description="对比竞品在 AI 搜索中的提及、引用与内容布局，定位可追赶的可见度缺口。"
-                  hints={['竞品清单与对标维度', 'AI 答案中的竞品出现频次', '可攻击的内容/信源机会']}
-                />
-              )}
+              {activeTab === 'competitors' && <CompetitorsPage profile={workspace.profile} />}
 
               {activeTab === 'knowledgeBase' && (
                 <PlaceholderPage
@@ -136,7 +131,16 @@ export function App() {
                 />
               )}
 
-              {activeTab === 'tech' && <SiteCheckPage />}
+              {activeTab === 'tech' && (
+                <SiteCheckPage
+                  projectId={pid}
+                  profile={workspace.profile}
+                  tasks={workspace.aeoTasks || []}
+                  busyAction={ws.busyAction}
+                  onReload={() => void ws.reload(pid)}
+                  onNotify={ws.notify}
+                />
+              )}
 
               {activeTab === 'content' && (
                 <ContentPage

@@ -593,3 +593,90 @@ export function deleteDeliverableReport(projectId, id) {
   db.prepare('DELETE FROM deliverable_reports WHERE id = ?').run(String(id));
   return { deleted: true };
 }
+
+/* ---------- AEO 评测任务 ---------- */
+
+function hydrateAeoTask(r) {
+  return {
+    id: r.id,
+    brandName: r.brand_name || '',
+    siteUrl: r.site_url || '',
+    competitors: parseJsonSafe(r.competitors_json, []),
+    region: r.region === 'international' ? 'international' : 'domestic',
+    models: parseJsonSafe(r.models_json, []),
+    status: r.status || 'draft',
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+export function listAeoTasks(projectId, limit = 100) {
+  return getProjectDb(projectId)
+    .prepare('SELECT * FROM aeo_tasks ORDER BY created_at DESC LIMIT ?')
+    .all(Math.max(1, Number(limit) || 100))
+    .map(hydrateAeoTask);
+}
+
+export function getAeoTask(projectId, id) {
+  const row = getProjectDb(projectId).prepare('SELECT * FROM aeo_tasks WHERE id = ?').get(String(id));
+  return row ? hydrateAeoTask(row) : null;
+}
+
+export function upsertAeoTask(projectId, task = {}) {
+  const db = getProjectDb(projectId);
+  const id = String(task.id || randomUUID());
+  const existing = db.prepare('SELECT * FROM aeo_tasks WHERE id = ?').get(id);
+  const ts = nowIso();
+  const brandName = String(task.brandName || existing?.brand_name || '').trim();
+  const siteUrl = String(task.siteUrl || existing?.site_url || '').trim();
+  const competitors = Array.isArray(task.competitors)
+    ? task.competitors
+        .map((c) => ({
+          name: String(c?.name || '').trim(),
+          url: String(c?.url || '').trim(),
+        }))
+        .filter((c) => c.name || c.url)
+        .slice(0, 30)
+    : parseJsonSafe(existing?.competitors_json, []);
+  const region = task.region === 'international' || task.region === 'domestic'
+    ? task.region
+    : existing?.region === 'international'
+      ? 'international'
+      : 'domestic';
+  const models = Array.isArray(task.models)
+    ? task.models.map((m) => String(m || '').trim()).filter(Boolean).slice(0, 20)
+    : parseJsonSafe(existing?.models_json, []);
+  const status = String(task.status || existing?.status || 'draft').trim() || 'draft';
+  const createdAt = existing?.created_at || ts;
+
+  db.prepare(`
+    INSERT INTO aeo_tasks (
+      id, brand_name, site_url, competitors_json, region, models_json, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      brand_name = excluded.brand_name,
+      site_url = excluded.site_url,
+      competitors_json = excluded.competitors_json,
+      region = excluded.region,
+      models_json = excluded.models_json,
+      status = excluded.status,
+      updated_at = excluded.updated_at
+  `).run(
+    id,
+    brandName,
+    siteUrl,
+    JSON.stringify(competitors),
+    region,
+    JSON.stringify(models),
+    status,
+    createdAt,
+    ts
+  );
+
+  return getAeoTask(projectId, id);
+}
+
+export function deleteAeoTask(projectId, id) {
+  getProjectDb(projectId).prepare('DELETE FROM aeo_tasks WHERE id = ?').run(String(id));
+  return { deleted: true };
+}
