@@ -35,8 +35,7 @@ function priorityBadge(p: 'P0' | 'P1' | 'P2'): { text: string; cls: string } {
 }
 
 /**
- * 站点九维 GEO 诊断高质感报告视图
- * 融合：执行综述 + 四大核心指标 + 就绪漏斗与风险热力图 + Schema 核验 + 九维细项 + 三阶段行动路线 + HTML 证据清单
+ * 基础诊断 · 站内 SEO/GEO 技术报告视图
  */
 export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNavigate, onNotify, onExportSaved }: DiagnosisReportViewProps) {
   const [filterMode, setFilterMode] = useState<'all' | 'issues'>('all');
@@ -46,7 +45,7 @@ export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNa
     if (!reportId || exporting) return;
     setExporting(format);
     try {
-      const res = await geoApi.downloadReport(projectId, reportId, format, `${report.hostname}-GEO诊断报告`);
+      const res = await geoApi.downloadReport(projectId, reportId, format, `${report.hostname}-基础诊断报告`);
       if (res.cancelled) return;
       onExportSaved?.(res.filePath);
       onNotify?.('ok', `报告已保存至：${res.filePath}`);
@@ -77,7 +76,7 @@ export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNa
               </span>
             </div>
             <h2 style={{ margin: '0 0 8px', fontSize: 20, color: '#0f172a', letterSpacing: '-0.01em' }}>
-              {report.hostname} — GEO 诊断综述
+              {report.hostname} — 站内 SEO · GEO 技术诊断综述
             </h2>
             <p style={{ margin: 0, fontSize: 14, color: '#475569', lineHeight: 1.7 }}>{report.grade.verdict}</p>
 
@@ -130,7 +129,7 @@ export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNa
             </div>
             <div style={{ marginTop: 12 }}>
               <span className={`gf-pill ${report.grade.tone}`} style={{ fontSize: 13, padding: '3px 12px' }}>
-                GEO 评级：{report.grade.label}
+                技术评级：{report.grade.label}
               </span>
             </div>
             {reportId ? (
@@ -168,7 +167,7 @@ export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNa
         onNotify={onNotify}
       />
 
-      {/* 二、四大 GEO 核心指标（参考 GEORankHub 多维卡片） */}
+      {/* 二、站内核心技术指标 */}
       {report.coreMetrics && report.coreMetrics.length > 0 ? (
         <section className="dx-kpi-grid">
           {report.coreMetrics.map((m) => (
@@ -192,7 +191,7 @@ export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNa
         <section className="dx-card">
           <div className="dx-section-head">
             <div>
-              <h3 className="dx-section-title">GEO 就绪漏斗</h3>
+              <h3 className="dx-section-title">站内技术就绪漏斗</h3>
               <p className="dx-section-sub">页面从被 AI 抓取到被稳定引用的 5 阶推进链</p>
             </div>
           </div>
@@ -290,7 +289,7 @@ export function DiagnosisReportView({ projectId, siteKey, reportId, report, onNa
       <section>
         <div className="dx-section-head">
           <div>
-            <h3 className="dx-section-title">九大维度详细体检矩阵</h3>
+            <h3 className="dx-section-title">站内技术维度详细矩阵</h3>
             <p className="dx-section-sub">鼠标悬停任意条目可查看通俗优化说明，全部数据来自本地直连实测</p>
           </div>
           <div className="dx-seg">

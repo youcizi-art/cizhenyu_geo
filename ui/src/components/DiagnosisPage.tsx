@@ -168,14 +168,16 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
   return (
     <div className="dx-page">
-      {/* 公共诊断头部：统一目标网址输入，支持在「站点体检」与「日常运营诊断」之间自由切换 */}
+      {/* 基础诊断：站内 SEO·GEO 技术体检 + 日常运营基础数据巡检 */}
       <section className="dx-hero">
         <div className="gf-between" style={{ marginBottom: 14 }}>
           <div>
             <div className="dx-hero-eyebrow">
-              {diagTab === 'site_check' ? '本地直连实时探测 · 九大 GEO / AIO 维度' : '直连 Deploy 工具箱 · 6 大真实运营数据源'}
+              {diagTab === 'site_check'
+                ? 'SEO · GEO 站内技术诊断 · 真实抓取'
+                : '运营基础数据巡检 · 已授权源实测'}
             </div>
-            <h1 className="dx-hero-title">网站 GEO 智能诊断</h1>
+            <h1 className="dx-hero-title">基础诊断</h1>
           </div>
           <div className="dx-seg" role="tablist" aria-label="诊断类型">
             <button
@@ -184,7 +186,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
               disabled={scanning}
               onClick={() => setDiagTab('site_check')}
             >
-              站点体检（单页 / 整站）
+              站点技术体检
             </button>
             <button
               type="button"
@@ -199,8 +201,8 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
         <p className="dx-hero-sub">
           {diagTab === 'site_check'
-            ? '输入目标网页或官网首页 URL，本地直连抓取源码、Schema 标签、AI 爬虫放行与内容结构，生成单页或整站诊断报告。'
-            : '输入主站网址，自动提取主域名并行巡检 GSC、Bing Webmaster、GA4、Google Ads、GEO 监测与本地 Crawl4AI 现网渲染（Firecrawl 仅兜底）。'}
+            ? '从技术侧评估站内 SEO / GEO 表现：站点结构、搜索引擎与 AI 爬虫可抓取性、页面性能、Schema 与内容结构、品牌在站内的基础可见度。不含各 AI 真实问答表现（见 AEO 诊断下一期），也不含完整外链 / 权重 / 排名（下一期）。'
+            : '巡检已授权的 GSC、Bing、GA4、Ads 等基础运营数据与现网渲染健康度。未接入的数据源会标为未配置，不会编造结果。跨 AI 答案侧表现不在此评估。'}
         </p>
 
         <form className="dx-search-shell" onSubmit={handleSubmit}>
@@ -242,15 +244,15 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
               ) : null}
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
                 <input type="checkbox" checked={includePaidDfs} disabled={scanning} onChange={(e) => setIncludePaidDfs(e.target.checked)} />
-                <span>含 DataForSEO 站外反链与共引增强（按量计费）</span>
+                <span>可选实验：DataForSEO 增强（按量计费；完整外链/权重/排名下一期）</span>
               </label>
             </div>
             <div className="dx-flow-bar" style={{ marginTop: 0 }}>
               <span className="dx-flow-step"><span className="dx-flow-num">1</span>抓取源码</span>
               <span className="dx-flow-arrow">→</span>
-              <span className="dx-flow-step"><span className="dx-flow-num">2</span>{diagMode === 'site' ? '识别模板' : '协议检测'}</span>
+              <span className="dx-flow-step"><span className="dx-flow-num">2</span>{diagMode === 'site' ? '识别结构' : '协议检测'}</span>
               <span className="dx-flow-arrow">→</span>
-              <span className="dx-flow-step"><span className="dx-flow-num">3</span>{diagMode === 'site' ? '批量九维' : '九维分析'}</span>
+              <span className="dx-flow-step"><span className="dx-flow-num">3</span>站内技术分析</span>
               <span className="dx-flow-arrow">→</span>
               <span className="dx-flow-step"><span className="dx-flow-num">4</span>生成报告</span>
             </div>
@@ -320,9 +322,9 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           ) : null}
           {!scanning && !activeSiteReport ? (
             <div className="dx-card" style={{ textAlign: 'center', padding: '52px 24px' }}>
-              <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入官网地址，立即获取全面 GEO 体检报告</h3>
-              <p className="gf-help" style={{ maxWidth: 520, margin: '0 auto', fontSize: 13.5, lineHeight: 1.65 }}>
-                系统将在数秒内完成真实抓取与 60+ 项指标校验，直观展示 AI 搜索就绪漏斗、风险热力图、Schema 缺口与分阶段整改路线。
+              <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入官网地址，开始站内 SEO · GEO 技术体检</h3>
+              <p className="gf-help" style={{ maxWidth: 560, margin: '0 auto', fontSize: 13.5, lineHeight: 1.65 }}>
+                真实抓取页面与协议文件，评估站点结构、蜘蛛与 AI 可抓取性、SEO 基础、页面性能、Schema 与品牌站内露出；并给出风险与整改路线。跨 AI 问答表现请关注「AEO 诊断」下一期。
               </p>
             </div>
           ) : null}

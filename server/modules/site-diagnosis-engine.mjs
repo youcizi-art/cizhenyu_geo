@@ -428,16 +428,50 @@ export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = 
   const assets = buildRecommendedSiteAssets(profile, origin);
   const seoOnSite = reportPayload.pillarScores?.seoOnSite ?? reportPayload.totalScore;
   const geoOnSite = reportPayload.pillarScores?.geoOnSite ?? reportPayload.totalScore;
-  const geoOffScore = offsite?.geoOffsiteTech?.score;
-  const geoCombined = geoOffScore != null ? Math.round(geoOnSite * 0.6 + geoOffScore * 0.4) : geoOnSite;
+  const factForBrand = reportPayload.factCheck || factCheck;
+  let brandVisScore = null;
+  let brandVisStatus = 'unknown';
+  let brandVisSummary = '未配置品牌名，无法评估站内品牌露出';
+  if (factForBrand && factForBrand.checkedCount > 0) {
+    brandVisScore = Math.round((factForBrand.matchedCount / factForBrand.checkedCount) * 100);
+    brandVisStatus = brandVisScore >= 80 ? 'ok' : brandVisScore >= 40 ? 'partial' : 'unknown';
+    brandVisSummary = factForBrand.missing?.length
+      ? `站内品牌/认证露出 ${factForBrand.matchedCount}/${factForBrand.checkedCount}；缺失：${factForBrand.missing.slice(0, 3).join('、')}`
+      : `站内品牌与核心认证事实均已露出（${factForBrand.matchedCount}/${factForBrand.checkedCount}）`;
+    brandVisSummary += '。跨 AI 问答表现见「AEO 诊断」下一期';
+  }
 
   reportPayload.offsite = offsite;
   reportPayload.recommendedAssets = assets;
   reportPayload.pillars = [
-    { key: 'seo_onsite', label: 'SEO 站内技术', score: seoOnSite, status: 'ok', summary: '基础规范 / 可抓取性 / 性能安全 / 模板结构' },
-    { key: 'seo_offsite', label: 'SEO 站外权威', score: offsite?.seoOffsite?.score ?? null, status: offsite?.seoOffsite?.status || 'unknown', summary: offsite?.seoOffsite?.summary || '未探测' },
-    { key: 'geo_tech', label: 'GEO 站内外技术就绪度', score: geoCombined, status: offsite?.geoOffsiteTech?.status === 'ok' ? 'ok' : 'partial', summary: `站内 ${geoOnSite} · 站外技术 ${geoOffScore ?? '未探测'}` },
-    { key: 'geo_visibility', label: 'GEO 站外可见度探测', score: null, status: 'planned', summary: '下一阶段接入多平台实时 Agent 探测（当前请查看「AI 监测」）' },
+    {
+      key: 'seo_onsite',
+      label: 'SEO 站内技术',
+      score: seoOnSite,
+      status: 'ok',
+      summary: '站点结构 / 可抓取性 / SEO 基础 / 页面性能与安全',
+    },
+    {
+      key: 'seo_offsite',
+      label: 'SEO 站外权威',
+      score: null,
+      status: 'planned',
+      summary: '外链、权重与关键词排名作为下一期能力；本期不作完整站外权威评分',
+    },
+    {
+      key: 'geo_tech',
+      label: 'GEO 站内技术就绪',
+      score: geoOnSite,
+      status: 'ok',
+      summary: 'AI 爬虫放行 / Schema / 内容结构 / JS 可读性（含原 AEO 站内能力）',
+    },
+    {
+      key: 'geo_visibility',
+      label: '品牌 AI 可见度（站内）',
+      score: brandVisScore,
+      status: brandVisStatus === 'ok' ? 'ok' : brandVisStatus === 'partial' ? 'partial' : 'unknown',
+      summary: brandVisSummary,
+    },
   ];
   reportPayload.durationMs = Math.round(performance.now() - startedAt);
 
@@ -473,9 +507,9 @@ export async function runLiveSiteDiagnosis(projectId, rawUrl = '', onProgress = 
     await upsertProjectArtifact({
       projectId,
       sourceId: 'geo-audit',
-      sourceName: 'GEO 站点诊断',
+      sourceName: '基础诊断',
       outputKey: 'site-diagnosis',
-      label: `站点 GEO 诊断 (${hostname})`,
+      label: `站内 SEO·GEO 技术诊断 (${hostname})`,
       fileName: 'site_diagnosis_report.json',
       format: 'json',
       tags: ['geo-diagnosis'],

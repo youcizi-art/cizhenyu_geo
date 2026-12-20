@@ -90,10 +90,18 @@ export function OverviewPage({
           <div className="gf-kpi-num">{publishedCount}</div>
           <div className="gf-kpi-foot">草稿 {drafts.length} · 空白机会 {insights.opportunities.length}</div>
         </div>
-        <div className="gf-kpi-card" onClick={() => onNavigate('tech')}>
-          <div className="gf-kpi-top"><span>多页 AI 可读性</span></div>
-          <div className="gf-kpi-num">{latestAudit ? latestAudit.totalScore : '—'}</div>
-          <div className="gf-kpi-foot">外部工单上线 {liveOrders}/{workOrders.length}</div>
+        <div className="gf-kpi-card" onClick={() => onNavigate('diagnosis')}>
+          <div className="gf-kpi-top"><span>站内技术体检</span></div>
+          <div className="gf-kpi-num">
+            {(() => {
+              const latestSite = (reports || []).find((r) => r.reportType === 'site_diagnosis');
+              const score = latestSite && typeof (latestSite.payload as { totalScore?: number })?.totalScore === 'number'
+                ? (latestSite.payload as { totalScore: number }).totalScore
+                : latestAudit?.totalScore;
+              return score != null ? score : '—';
+            })()}
+          </div>
+          <div className="gf-kpi-foot">基础诊断 · 渠道工单上线 {liveOrders}/{workOrders.length}</div>
         </div>
       </div>
 

@@ -27,7 +27,7 @@ function statusPill(status: string): { cls: string; text: string } {
 }
 
 /**
- * 站内外四象限评分卡 + 方向 2（SEO 站外权威）+ 方向 3（GEO 站外技术底座）+ 修复资产一键生成
+ * 基础诊断四象限评分 + 有限站外技术探测 + 建议资产（llms / JSON-LD）
  */
 export function OffsiteDiagnosisSection({
   projectId,
@@ -99,7 +99,7 @@ export function OffsiteDiagnosisSection({
   return (
     <>
       {pillars && pillars.length > 0 ? (
-        <section className="dx-kpi-grid" aria-label="四大诊断方向独立评分">
+        <section className="dx-kpi-grid" aria-label="基础诊断方向评分">
           {pillars.map((p) => {
             const st = statusPill(p.status);
             return (
@@ -121,14 +121,17 @@ export function OffsiteDiagnosisSection({
 
       {offsite ? (
         <div className="dx-two-col">
-          {/* 方向 2：SEO 站外权威与外链诊断 */}
+          {/* SEO 站外：完整外链/权重/排名下一期；此处仅展示有限公开探测（若有） */}
           <section className="dx-card">
             <div className="dx-section-head">
               <div>
-                <h3 className="dx-section-title">SEO 站外权威与外链诊断</h3>
-                <p className="dx-section-sub">{seo?.summary || '暂未探测到站外反链数据'}</p>
+                <h3 className="dx-section-title">SEO 站外权威（下一期）</h3>
+                <p className="dx-section-sub">
+                  完整外链、权重与关键词排名将作为下一期能力。
+                  {seo?.summary ? ` 当前有限探测：${seo.summary}` : ' 本期基础诊断以站内技术为主。'}
+                </p>
               </div>
-              <span className={statusPill(seo?.status || 'unknown').cls}>{statusPill(seo?.status || 'unknown').text}</span>
+              <span className="gf-pill neutral">下一期</span>
             </div>
 
             {seo?.backlinks ? (
@@ -192,12 +195,15 @@ export function OffsiteDiagnosisSection({
             ))}
           </section>
 
-          {/* 方向 3（站外部分）：GEO 站外技术就绪诊断 */}
+          {/* 站外技术辅助：Bing 索引 / sameAs 等，非跨 AI 问答评估 */}
           <section className="dx-card">
             <div className="dx-section-head">
               <div>
-                <h3 className="dx-section-title">GEO 站外技术底座诊断</h3>
-                <p className="dx-section-sub">{geo?.summary || '暂未探测到站外 GEO 技术信号'}</p>
+                <h3 className="dx-section-title">站外技术辅助信号</h3>
+                <p className="dx-section-sub">
+                  {geo?.summary || '暂无 Bing 索引 / sameAs 等辅助信号'}
+                  （跨 AI 真实问答表现见 AEO 诊断下一期）
+                </p>
               </div>
               <span className={statusPill(geo?.status || 'unknown').cls}>{statusPill(geo?.status || 'unknown').text}</span>
             </div>

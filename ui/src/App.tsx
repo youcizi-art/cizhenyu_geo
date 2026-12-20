@@ -136,15 +136,7 @@ export function App() {
                 />
               )}
 
-              {activeTab === 'tech' && (
-                <SiteCheckPage
-                  profile={workspace.profile}
-                  audit={workspace.latestAudit}
-                  busyAction={ws.busyAction}
-                  onRunAudit={(url) => void ws.runAction('techAudit', () => geoApi.runTechAudit(pid, url), '多页 AI 体检完成')}
-                  onWriteLocalLlms={(siteKey, txt) => void ws.runAction('writeLlms', () => geoApi.writeLocalLlms(siteKey, txt), '已写入本地 llms.txt')}
-                />
-              )}
+              {activeTab === 'tech' && <SiteCheckPage />}
 
               {activeTab === 'content' && (
                 <ContentPage

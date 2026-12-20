@@ -33,7 +33,7 @@ function alertStyle(level: 'red' | 'yellow' | 'green'): { cls: string; label: st
 }
 
 /**
- * 多源日常运营诊断结果与历史记录视图（共用顶部网址输入头部）
+ * 基础诊断 · 日常运营数据巡检结果与历史（共用顶部网址输入）
  */
 export function DailyDiagnosisPanel({
   workspace,
