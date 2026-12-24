@@ -107,6 +107,16 @@ export const geoApi = {
       forceAgent: Boolean(opts?.forceAgent),
     });
   },
+  runAgentDiagnosis(projectId: string, url: string, opts?: { mode?: 'site' | 'single' }) {
+    return post<{ mode: string; job: { id: string; status: string; message: string; bizRunId?: string } }>(
+      '/api/diagnosis/agent-run',
+      {
+        projectId,
+        url,
+        mode: opts?.mode || 'single',
+      }
+    );
+  },
 
   // 品牌资料、实体与原子事实
   saveProfile(projectId: string, profile: Partial<ProjectProfile>) {

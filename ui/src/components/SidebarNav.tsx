@@ -188,7 +188,7 @@ export function SidebarNav({
         <span style={{ fontSize: 12, color: '#71717a', fontWeight: 400 }}>AI 搜索可见度</span>
       </div>
 
-      <nav style={{ flex: 1 }}>
+      <nav className="gf-sidebar-nav" aria-label="功能导航">
         {NAV_GROUPS.map((group) => (
           <div key={group.title} className="gf-nav-group">
             <div className="gf-nav-group-label">{group.title}</div>

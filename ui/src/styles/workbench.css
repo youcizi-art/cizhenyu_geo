@@ -68,8 +68,7 @@ body {
   flex-direction: column;
   padding: 16px 12px;
   backdrop-filter: blur(12px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
 }
 
 .gf-logo {
@@ -81,6 +80,15 @@ body {
   font-weight: 700;
   letter-spacing: -0.3px;
   color: var(--text-main);
+  flex-shrink: 0;
+}
+
+.gf-sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 8px;
 }
 
 .gf-nav-group {
@@ -124,9 +132,11 @@ body {
 }
 
 .gf-sidebar-footer {
-  margin-top: auto;
+  flex-shrink: 0;
+  margin-top: 0;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+  background: var(--bg-glass);
 }
 
 .gf-project-box {

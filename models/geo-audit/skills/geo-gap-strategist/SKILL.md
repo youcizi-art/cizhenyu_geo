@@ -1,31 +1,61 @@
 ---
 name: geo-gap-strategist
-description: 外贸 AI 搜索可见性差距归因与 30/60 天夺位行动方案制定
+description: GEO visibility gap attribution and 30/60-day capture action planning
 ---
 
-# GEO 引用差距归因与夺位计划（Gap Strategist）
+# GEO citation gap attribution and capture plan (Gap Strategist)
 
-## 任务目标
-结合 `brandFactsJson` 与 `taskParamsJson` 中传入的可见性探测摘要（竞品被高频引用而我方未命中的空白提问、竞品高频被引用的 URL 结构），分析为什么 AI 引擎优先引用了竞品或第三方目录，输出可落地的 30/60 天夺位行动清单至 `outputs/gap_plan.json`。
+## Goal
+Combine `brandFactsJson` with `taskParamsJson` (visibility probes, competitor citation URLs, optional prior rule-engine summary). Explain why AI engines cite competitors or third-party directories, and write a concrete 30/60-day action list to `outputs/gap_plan.json`. Also produce `outputs/diagnosis_report.json` when this step is enabled.
 
-## 分析维度
-1. **结构可抽取性差距**：官网是否缺少首屏 60 词直接结论块（BLUF）、量化参数对比表或标准 FAQ Schema？
-2. **高意图体裁缺失**：针对买家的选型与供应商推荐提问，是否缺少客观横评指南（`comparison_guide`）、合规选型手册（`spec_checklist`）或工况应用白皮书（`application_case`）？
-3. **第三方背书空白**：哪些行业名录或评测页被 AI 反复作为信源引用？
+## Analysis dimensions
+1. **Structural extractability gap**: missing BLUF (≈60-word opening answer), quantitative comparison tables, or standard FAQ Schema?
+2. **High-intent format gap**: missing `comparison_guide`, `spec_checklist`, or `application_case` for buyer selection / supplier queries?
+3. **Third-party endorsement gap**: which industry directories or review pages are repeatedly cited as sources?
 
-## 输出契约
-写入 `outputs/gap_plan.json`，严格符合 `templates/gap_plan.schema.json`：
+## Hard rules
+1. Never invent backlinks, DR, rankings, or crawl outcomes without tool evidence.
+2. If DataForSEO / GSC / Firecrawl is unavailable, say so in `limitations[]` — do not fabricate numbers.
+3. Scope is on-site SEO/GEO technical readiness and content/citation gaps. Do **not** claim cross-LLM Q&A visibility (AEO).
+4. Prefer English for agent-facing fields in JSON keys and instruction text; brand names in business data may remain as-is.
+
+## Output contracts
+
+### `outputs/gap_plan.json` (must match `templates/gap_plan.schema.json`)
 ```json
 {
-  "diagnosisSummary": "核心差距诊断结论（简体中文）",
+  "diagnosisSummary": "Core gap diagnosis (concise)",
   "actions": [
     {
       "priority": "P0",
-      "title": "行动项标题（简体中文）",
-      "targetQuery": "对应的英文买家提问词",
+      "title": "Action title",
+      "targetQuery": "Buyer query in English when applicable",
       "recommendedType": "comparison_guide",
-      "rationale": "为什么该动作能显著提升 AI 引用率（简体中文）"
+      "rationale": "Why this action improves AI citation likelihood"
     }
   ]
 }
 ```
+
+### `outputs/diagnosis_report.json` (required fields)
+```json
+{
+  "summary": "Executive summary grounded in tool evidence",
+  "evidence": [
+    { "tool": "firecrawl", "action": "scrape", "urlOrQuery": "https://example.com", "finding": "Observed fact" }
+  ],
+  "issues": [
+    {
+      "priority": "P0",
+      "category": "crawlability",
+      "title": "Issue title",
+      "evidenceRef": "evidence[0]",
+      "action": "Concrete fix"
+    }
+  ],
+  "recommendations": ["Prioritized next steps"],
+  "limitations": ["Missing tools, auth failures, or pages not fetched"]
+}
+```
+
+Missing `summary`, `evidence`, `issues`, `recommendations`, or `limitations` is a failed run. Empty `evidence` is not allowed when tools were available; if no tool succeeded, explain that only in `limitations` and still fail honestly rather than inventing findings.

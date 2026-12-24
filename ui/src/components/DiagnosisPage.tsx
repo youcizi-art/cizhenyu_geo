@@ -1,7 +1,15 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { geoApi } from '../api/geoApi';
 import '../styles/diagnosis.css';
-import type { DailyDiagnosisReport, DiagnosisProgressStep, SiteDiagnosisReport, TabKey, WorkspaceSnapshot } from '../types/geo';
+import type {
+  AgentDiagnosisPayload,
+  DailyDiagnosisReport,
+  DiagnosisProgressStep,
+  SiteDiagnosisReport,
+  TabKey,
+  WorkspaceSnapshot,
+} from '../types/geo';
+import { AgentDiagnosisView, isAgentDiagnosisPayload } from './AgentDiagnosisView';
 import { DailyDiagnosisPanel, isDailyPayload } from './DailyDiagnosisPanel';
 import { DiagnosisReportView } from './DiagnosisReportView';
 import { DiagnosisScanner } from './DiagnosisScanner';
@@ -18,7 +26,7 @@ function isSiteDiagnosisPayload(payload: unknown): payload is SiteDiagnosisRepor
 }
 
 export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onNotify }: DiagnosisPageProps) {
-  const { projectId, profile, reports } = workspace;
+  const { projectId, profile, reports, jobs } = workspace;
   const [diagTab, setDiagTab] = useState<'site_check' | 'daily'>('site_check');
   const [urlInput, setUrlInput] = useState(profile.siteUrl || '');
   const [diagMode, setDiagMode] = useState<'site' | 'single'>('single');
@@ -27,16 +35,29 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
   const [includePaidDfs, setIncludePaidDfs] = useState(false);
 
   const [scanning, setScanning] = useState(false);
+  const [agentLaunching, setAgentLaunching] = useState(false);
+  const [reportView, setReportView] = useState<'rule' | 'agent'>('rule');
   const [scanTarget, setScanTarget] = useState('');
   const [scanSteps, setScanSteps] = useState<DiagnosisProgressStep[]>([]);
   const [activeSiteReport, setActiveSiteReport] = useState<{ id?: string; data: SiteDiagnosisReport } | null>(null);
+  const [activeAgentReport, setActiveAgentReport] = useState<{
+    id?: string;
+    title?: string;
+    createdAt?: string;
+    data: AgentDiagnosisPayload;
+  } | null>(null);
   const [activeDailyReport, setActiveDailyReport] = useState<{ id?: string; data: DailyDiagnosisReport } | null>(null);
   const [deletingId, setDeletingId] = useState('');
   const [lastExportPath, setLastExportPath] = useState('');
   const eventSourceRef = useRef<EventSource | null>(null);
+  const prevAgentJobStatusRef = useRef<string>('');
 
   const siteHistory = useMemo(
     () => reports.filter((r) => r.reportType === 'site_diagnosis' && isSiteDiagnosisPayload(r.payload)),
+    [reports]
+  );
+  const agentHistory = useMemo(
+    () => reports.filter((r) => r.reportType === 'agent_diagnosis' && isAgentDiagnosisPayload(r.payload)),
     [reports]
   );
   const dailyHistory = useMemo(
@@ -44,15 +65,58 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     [reports]
   );
 
+  const agentJob = useMemo(
+    () => (jobs || []).find((j) => j.jobKind === 'agent_diagnosis' && (j.status === 'running' || j.status === 'queued')) || null,
+    [jobs]
+  );
+  const latestAgentJob = useMemo(
+    () => (jobs || []).find((j) => j.jobKind === 'agent_diagnosis') || null,
+    [jobs]
+  );
+
   useEffect(() => {
     setUrlInput(profile.siteUrl || '');
     const latestSite = siteHistory[0];
     setActiveSiteReport(latestSite && isSiteDiagnosisPayload(latestSite.payload) ? { id: latestSite.id, data: latestSite.payload } : null);
+    const latestAgent = agentHistory[0];
+    setActiveAgentReport(
+      latestAgent && isAgentDiagnosisPayload(latestAgent.payload)
+        ? { id: latestAgent.id, title: latestAgent.title, createdAt: latestAgent.createdAt, data: latestAgent.payload }
+        : null
+    );
     const latestDaily = dailyHistory[0];
     setActiveDailyReport(latestDaily && isDailyPayload(latestDaily.payload) ? { id: latestDaily.id, data: latestDaily.payload } : null);
+    if (latestAgent && !latestSite) setReportView('agent');
+    else setReportView('rule');
   }, [projectId]);
 
   useEffect(() => () => eventSourceRef.current?.close(), []);
+
+  // When agent job finishes, refresh parent and open latest agent report
+  useEffect(() => {
+    const status = latestAgentJob?.status || '';
+    const prev = prevAgentJobStatusRef.current;
+    prevAgentJobStatusRef.current = status;
+    if (prev === 'running' && (status === 'completed' || status === 'failed' || status === 'cancelled')) {
+      onDiagnosisCompleted();
+      if (status === 'completed') {
+        onNotify('ok', 'Agent 诊断已完成（工具实测）');
+        setReportView('agent');
+      } else if (status === 'failed') {
+        onNotify('err', latestAgentJob?.message || 'Agent 诊断失败');
+      }
+    }
+  }, [latestAgentJob?.status, latestAgentJob?.message, onDiagnosisCompleted, onNotify]);
+
+  useEffect(() => {
+    if (!agentHistory.length) return;
+    const latest = agentHistory[0];
+    if (!isAgentDiagnosisPayload(latest.payload)) return;
+    if (activeAgentReport?.id === latest.id) return;
+    if (reportView === 'agent' || !activeAgentReport) {
+      setActiveAgentReport({ id: latest.id, title: latest.title, createdAt: latest.createdAt, data: latest.payload });
+    }
+  }, [agentHistory, reportView, activeAgentReport?.id]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -65,6 +129,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     eventSourceRef.current?.close();
     setScanning(true);
     setScanSteps([]);
+    setReportView('rule');
 
     if (diagTab === 'daily') {
       setScanTarget(`${trimmed}（近 ${dailyDays} 天多源日常巡检）`);
@@ -137,6 +202,29 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     };
   };
 
+  const handleAgentDiagnosis = async () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      onNotify('err', '请先输入目标网站网址');
+      return;
+    }
+    if (agentJob || agentLaunching) {
+      onNotify('err', 'Agent 诊断任务进行中，请稍候');
+      return;
+    }
+    setAgentLaunching(true);
+    try {
+      const res = await geoApi.runAgentDiagnosis(projectId, trimmed, { mode: diagMode });
+      onNotify('ok', res.job?.message || '已启动 Agent 诊断（约需数分钟）');
+      setReportView('agent');
+      onDiagnosisCompleted();
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : String(err));
+    } finally {
+      setAgentLaunching(false);
+    }
+  };
+
   const handleExportSiteHistory = async (reportId: string, format: 'html' | 'md', title: string) => {
     try {
       const res = await geoApi.downloadReport(projectId, reportId, format, title);
@@ -166,6 +254,30 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     }
   };
 
+  const handleDeleteAgentHistory = async (reportId: string) => {
+    if (deletingId) return;
+    setDeletingId(reportId);
+    try {
+      await geoApi.deleteReport(projectId, reportId);
+      if (activeAgentReport?.id === reportId) {
+        const next = agentHistory.find((r) => r.id !== reportId);
+        setActiveAgentReport(
+          next && isAgentDiagnosisPayload(next.payload)
+            ? { id: next.id, title: next.title, createdAt: next.createdAt, data: next.payload }
+            : null
+        );
+      }
+      onNotify('ok', '已删除该条 Agent 诊断记录');
+      onDiagnosisCompleted();
+    } catch (err) {
+      onNotify('err', String((err as Error)?.message || err));
+    } finally {
+      setDeletingId('');
+    }
+  };
+
+  const busy = scanning || agentLaunching;
+
   return (
     <div className="dx-page">
       {/* 基础诊断：站内 SEO·GEO 技术体检 + 日常运营基础数据巡检 */}
@@ -183,7 +295,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
             <button
               type="button"
               className={`dx-seg-btn ${diagTab === 'site_check' ? 'active' : ''}`}
-              disabled={scanning}
+              disabled={busy}
               onClick={() => setDiagTab('site_check')}
             >
               站点技术体检
@@ -191,7 +303,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
             <button
               type="button"
               className={`dx-seg-btn ${diagTab === 'daily' ? 'active' : ''}`}
-              disabled={scanning}
+              disabled={busy}
               onClick={() => setDiagTab('daily')}
             >
               日常运营诊断
@@ -218,32 +330,54 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
             placeholder={diagTab === 'site_check' ? '请输入网页或官网网址，例如 https://ycz.me' : '请输入主站网址，例如 https://ycz.me'}
-            disabled={scanning}
+            disabled={busy}
           />
-          <button type="submit" className="dx-start-btn" disabled={scanning || !urlInput.trim()}>
-            <span>{scanning ? '正在诊断…' : diagTab === 'daily' ? '开始日常诊断' : '开始诊断'}</span>
-          </button>
+          <div className="dx-search-actions">
+            <button type="submit" className="dx-start-btn" disabled={busy || !urlInput.trim()}>
+              <span>{scanning ? '正在诊断…' : diagTab === 'daily' ? '开始日常诊断' : '开始诊断'}</span>
+            </button>
+            {diagTab === 'site_check' ? (
+              <button
+                type="button"
+                className="dx-start-btn secondary"
+                disabled={busy || Boolean(agentJob) || !urlInput.trim()}
+                onClick={() => void handleAgentDiagnosis()}
+              >
+                <span>{agentLaunching || agentJob ? 'Agent 诊断中…' : 'Agent诊断'}</span>
+              </button>
+            ) : null}
+          </div>
         </form>
+
+        {diagTab === 'site_check' && (agentJob || agentLaunching) ? (
+          <div className="dx-agent-progress" role="status">
+            <strong>Agent 诊断进行中</strong>
+            <div style={{ marginTop: 4 }}>
+              {agentJob?.message || '正在通过 Deploy 桥启动 geo-audit，并用 Firecrawl / GSC / DataForSEO / Crawl4AI 实测…'}
+            </div>
+            <div style={{ marginTop: 4, fontSize: 12, opacity: 0.85 }}>任务进度也会显示在顶栏；完成后自动刷新报告，不会替代规则引擎打分。</div>
+          </div>
+        ) : null}
 
         {diagTab === 'site_check' ? (
           <div className="gf-between" style={{ marginTop: 16 }}>
             <div className="gf-row" style={{ gap: 14 }}>
               <div className="dx-seg" role="radiogroup" aria-label="体检模式">
-                <button type="button" className={`dx-seg-btn ${diagMode === 'single' ? 'active' : ''}`} disabled={scanning} onClick={() => setDiagMode('single')}>
+                <button type="button" className={`dx-seg-btn ${diagMode === 'single' ? 'active' : ''}`} disabled={busy} onClick={() => setDiagMode('single')}>
                   单页诊断
                 </button>
-                <button type="button" className={`dx-seg-btn ${diagMode === 'site' ? 'active' : ''}`} disabled={scanning} onClick={() => setDiagMode('site')}>
+                <button type="button" className={`dx-seg-btn ${diagMode === 'site' ? 'active' : ''}`} disabled={busy} onClick={() => setDiagMode('site')}>
                   整站诊断
                 </button>
               </div>
               {diagMode === 'site' ? (
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                  <input type="checkbox" checked={forceAgent} disabled={scanning} onChange={(e) => setForceAgent(e.target.checked)} />
+                  <input type="checkbox" checked={forceAgent} disabled={busy} onChange={(e) => setForceAgent(e.target.checked)} />
                   <span>始终启用 Agent 复核</span>
                 </label>
               ) : null}
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                <input type="checkbox" checked={includePaidDfs} disabled={scanning} onChange={(e) => setIncludePaidDfs(e.target.checked)} />
+                <input type="checkbox" checked={includePaidDfs} disabled={busy} onChange={(e) => setIncludePaidDfs(e.target.checked)} />
                 <span>可选实验：DataForSEO 增强（按量计费；完整外链/权重/排名下一期）</span>
               </label>
             </div>
@@ -261,15 +395,15 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
           <div className="gf-between" style={{ marginTop: 16 }}>
             <div className="gf-row" style={{ gap: 14 }}>
               <div className="dx-seg" role="radiogroup" aria-label="对比周期">
-                <button type="button" className={`dx-seg-btn ${dailyDays === 7 ? 'active' : ''}`} disabled={scanning} onClick={() => setDailyDays(7)}>
+                <button type="button" className={`dx-seg-btn ${dailyDays === 7 ? 'active' : ''}`} disabled={busy} onClick={() => setDailyDays(7)}>
                   近 7 天对比
                 </button>
-                <button type="button" className={`dx-seg-btn ${dailyDays === 28 ? 'active' : ''}`} disabled={scanning} onClick={() => setDailyDays(28)}>
+                <button type="button" className={`dx-seg-btn ${dailyDays === 28 ? 'active' : ''}`} disabled={busy} onClick={() => setDailyDays(28)}>
                   近 28 天对比
                 </button>
               </div>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                <input type="checkbox" checked={includePaidDfs} disabled={scanning} onChange={(e) => setIncludePaidDfs(e.target.checked)} />
+                <input type="checkbox" checked={includePaidDfs} disabled={busy} onChange={(e) => setIncludePaidDfs(e.target.checked)} />
                 <span>含 DataForSEO AI 抽检（按量计费，默认免费档关闭）</span>
               </label>
             </div>
@@ -308,8 +442,30 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
         />
       ) : (
         <>
+          {(activeSiteReport || activeAgentReport) && !scanning ? (
+            <div className="dx-seg" role="tablist" aria-label="报告类型" style={{ marginBottom: 12 }}>
+              <button
+                type="button"
+                className={`dx-seg-btn ${reportView === 'rule' ? 'active' : ''}`}
+                onClick={() => setReportView('rule')}
+                disabled={!activeSiteReport}
+              >
+                规则引擎报告
+              </button>
+              <button
+                type="button"
+                className={`dx-seg-btn ${reportView === 'agent' ? 'active' : ''}`}
+                onClick={() => setReportView('agent')}
+                disabled={!activeAgentReport}
+              >
+                Agent 报告（工具实测）
+              </button>
+            </div>
+          ) : null}
+
           {scanning ? <DiagnosisScanner targetUrl={scanTarget} steps={scanSteps} /> : null}
-          {!scanning && activeSiteReport ? (
+
+          {!scanning && reportView === 'rule' && activeSiteReport ? (
             <DiagnosisReportView
               projectId={projectId}
               siteKey={profile.siteKey}
@@ -320,19 +476,30 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
               onExportSaved={setLastExportPath}
             />
           ) : null}
-          {!scanning && !activeSiteReport ? (
+
+          {!scanning && reportView === 'agent' && activeAgentReport ? (
+            <AgentDiagnosisView
+              reportId={activeAgentReport.id}
+              title={activeAgentReport.title}
+              createdAt={activeAgentReport.createdAt}
+              payload={activeAgentReport.data}
+            />
+          ) : null}
+
+          {!scanning && !activeSiteReport && !activeAgentReport ? (
             <div className="dx-card" style={{ textAlign: 'center', padding: '52px 24px' }}>
               <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入官网地址，开始站内 SEO · GEO 技术体检</h3>
               <p className="gf-help" style={{ maxWidth: 560, margin: '0 auto', fontSize: 13.5, lineHeight: 1.65 }}>
-                真实抓取页面与协议文件，评估站点结构、蜘蛛与 AI 可抓取性、SEO 基础、页面性能、Schema 与品牌站内露出；并给出风险与整改路线。跨 AI 问答表现请关注「AEO 诊断」下一期。
+                「开始诊断」走规则引擎实时抓取打分；「Agent诊断」经 Deploy 桥调用 geo-audit 与 MCP 工具实测，产出证据与行动清单。两者并存，不互相替代。
               </p>
             </div>
           ) : null}
+
           {!scanning && siteHistory.length > 0 ? (
             <section className="dx-card">
               <div className="dx-section-head">
                 <div>
-                  <h3 className="dx-section-title">本项目历史诊断记录</h3>
+                  <h3 className="dx-section-title">规则引擎历史诊断</h3>
                   <p className="dx-section-sub">点击任意记录可立即切换回看，或直接导出交付文件。</p>
                 </div>
               </div>
@@ -347,7 +514,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
                 </thead>
                 <tbody>
                   {siteHistory.map((r) => {
-                    const isCurrent = activeSiteReport?.id === r.id;
+                    const isCurrent = reportView === 'rule' && activeSiteReport?.id === r.id;
                     return (
                       <tr key={r.id}>
                         <td><strong>{r.title}</strong></td>
@@ -358,12 +525,87 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
                             {isCurrent ? (
                               <span className="dx-current-badge" aria-current="true">当前查看</span>
                             ) : (
-                              <button type="button" className="gf-btn sm" onClick={() => { if (isSiteDiagnosisPayload(r.payload)) setActiveSiteReport({ id: r.id, data: r.payload }); }}>
+                              <button
+                                type="button"
+                                className="gf-btn sm"
+                                onClick={() => {
+                                  if (isSiteDiagnosisPayload(r.payload)) {
+                                    setActiveSiteReport({ id: r.id, data: r.payload });
+                                    setReportView('rule');
+                                  }
+                                }}
+                              >
                                 查看
                               </button>
                             )}
                             <button type="button" className="gf-btn sm" onClick={() => void handleExportSiteHistory(r.id, 'html', r.title)}>导出</button>
                             <button type="button" className="gf-btn sm dx-btn-danger-ghost" disabled={deletingId === r.id} onClick={() => void handleDeleteSiteHistory(r.id)}>
+                              {deletingId === r.id ? '删除中…' : '删除'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
+          ) : null}
+
+          {!scanning && agentHistory.length > 0 ? (
+            <section className="dx-card">
+              <div className="dx-section-head">
+                <div>
+                  <h3 className="dx-section-title">Agent 诊断历史（工具实测）</h3>
+                  <p className="dx-section-sub">与规则引擎报告分开存放；侧重证据叙事与行动清单。</p>
+                </div>
+              </div>
+              <table className="gf-table">
+                <thead>
+                  <tr>
+                    <th>诊断对象</th>
+                    <th>结果摘要</th>
+                    <th style={{ width: 165 }}>时间</th>
+                    <th style={{ width: 200 }}>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {agentHistory.map((r) => {
+                    const isCurrent = reportView === 'agent' && activeAgentReport?.id === r.id;
+                    return (
+                      <tr key={r.id}>
+                        <td><strong>{r.title}</strong></td>
+                        <td style={{ fontSize: 13, color: '#475569' }}>{r.summary}</td>
+                        <td style={{ fontSize: 12.5, color: '#64748b' }}>{new Date(r.createdAt).toLocaleString()}</td>
+                        <td>
+                          <div className="gf-row" style={{ gap: 6 }}>
+                            {isCurrent ? (
+                              <span className="dx-current-badge" aria-current="true">当前查看</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="gf-btn sm"
+                                onClick={() => {
+                                  if (isAgentDiagnosisPayload(r.payload)) {
+                                    setActiveAgentReport({
+                                      id: r.id,
+                                      title: r.title,
+                                      createdAt: r.createdAt,
+                                      data: r.payload,
+                                    });
+                                    setReportView('agent');
+                                  }
+                                }}
+                              >
+                                查看
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="gf-btn sm dx-btn-danger-ghost"
+                              disabled={deletingId === r.id}
+                              onClick={() => void handleDeleteAgentHistory(r.id)}
+                            >
                               {deletingId === r.id ? '删除中…' : '删除'}
                             </button>
                           </div>

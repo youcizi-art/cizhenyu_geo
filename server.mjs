@@ -105,6 +105,7 @@ import { importMissingCitationDomains, submitBingIndexNowBatch } from './server/
 import { runSiteTechAudit, writeLlmsTxtToLocalSite } from './server/modules/site-auditor.mjs';
 import { runLiveSiteDiagnosis } from './server/modules/site-diagnosis-engine.mjs';
 import {
+  launchGeoAuditAgentDiagnosis,
   launchGeoAuditGapPlan,
   launchGeoContentAgent,
   launchGeoResearchFanout,
@@ -475,6 +476,12 @@ const POST_ROUTES = {
   '/api/diagnosis/daily/run': async (body) =>
     runDailyDiagnosis(requireProjectId(body), { siteUrl: body.url || body.siteUrl || '', days: body.days, includePaidDfs: Boolean(body.includePaidDfs) }),
   '/api/diagnosis/pack': async (body) => buildDiagnosisDeliverable(requireProjectId(body)),
+  '/api/diagnosis/agent-run': async (body) =>
+    launchGeoAuditAgentDiagnosis(requireProjectId(body), {
+      url: body.url || body.siteUrl || '',
+      mode: body.mode === 'site' ? 'site' : 'single',
+      runId: body.runId || '',
+    }),
   '/api/reports/save-as': async (body) => saveReportWithDialog(requireProjectId(body), String(body.id || ''), body.format === 'md' ? 'md' : 'html'),
   '/api/reports/reveal': async (body) => { revealLocalFileInExplorer(String(body.filePath || '')); return {}; },
   '/api/reports/delete': async (body) => deleteDeliverableReport(requireProjectId(body), String(body.id || '')),

@@ -2,23 +2,23 @@
   "protocolVersion": 1,
   "id": "geo-audit",
   "name": "GEO Audit Agent",
-  "category": "GEO 诊断",
-  "tags": ["GEO", "可见度诊断", "技术审计", "机会清单"],
+  "category": "GEO Diagnosis",
+  "tags": ["GEO", "visibility diagnosis", "technical audit", "opportunity list"],
   "version": "1.0.0",
   "executionMode": "on_demand",
-  "description": "AI 搜索现状诊断与网站技术/数据优化：品牌可见度、竞品引用、结构化与爬虫可达性、GEO 机会清单。",
-  "goalPrompt": "你是资深 GEO 诊断专家。依据 brandFactsJson、监测摘要与站点事实，只执行勾选步骤，输出合法 UTF-8 JSON，禁止编造抓取结果。",
+  "description": "AI search readiness diagnosis and site technical/data optimization: brand visibility signals, competitor citations, structured data and crawler reachability, GEO opportunity list.",
+  "goalPrompt": "You are a senior GEO diagnosis expert. Using brandFactsJson, monitoring summaries, and live tool results, run only the selected steps. Output valid UTF-8 JSON. Never invent crawl results, scores, backlinks, DR, or rankings. Every conclusion must cite tool evidence; record missing tools and fetch failures in limitations[].",
   "inputs": [
     {
       "key": "brandFactsJson",
-      "label": "企业可信事实档案（JSON）",
+      "label": "Trusted brand facts archive (JSON)",
       "valueType": "textarea",
       "required": true,
       "recommendedTags": ["client-profile", "brand-entity"]
     },
     {
       "key": "taskParamsJson",
-      "label": "诊断任务参数（含监测摘要 JSON）",
+      "label": "Diagnosis task parameters (JSON, may include monitoring summary)",
       "valueType": "textarea",
       "required": false,
       "recommendedTags": ["geo-monitor-panel", "keyword-pool"]
@@ -31,20 +31,20 @@
   "steps": [
     {
       "id": "gap_strategy",
-      "name": "可见度差距与机会清单",
+      "name": "Visibility gap and opportunity list",
       "skill": "geo-gap-strategist",
       "optional": true,
-      "whenToUse": "完成初轮监测后，输出诊断报告与机会清单时勾选。",
+      "whenToUse": "After an initial monitoring or tech pass, when producing a diagnosis report and opportunity list.",
       "writeGate": "read_only",
       "consumesSteps": [],
       "produces": ["gap_plan", "diagnosis_report"]
     },
     {
       "id": "tech_audit",
-      "name": "站点技术与 AI 可达性审计",
+      "name": "Site technical and AI reachability audit",
       "skill": "geo-tech-audit",
       "optional": true,
-      "whenToUse": "需要 robots/llms/Schema/可抓取性诊断方案时勾选。",
+      "whenToUse": "When robots/llms/Schema/crawlability diagnosis is required.",
       "writeGate": "read_only",
       "consumesSteps": [],
       "produces": ["tech_audit_plan"]
@@ -53,7 +53,7 @@
   "outputs": [
     {
       "key": "gap_plan",
-      "label": "GEO 机会与夺位行动方案",
+      "label": "GEO opportunity and capture action plan",
       "file": "gap_plan.json",
       "format": "json",
       "tags": ["geo-opportunity-list", "geo-strategy"],
@@ -61,7 +61,7 @@
     },
     {
       "key": "diagnosis_report",
-      "label": "AI 搜索可见度诊断报告",
+      "label": "AI search readiness diagnosis report",
       "file": "diagnosis_report.json",
       "format": "json",
       "tags": ["geo-diagnosis"],
@@ -69,7 +69,7 @@
     },
     {
       "key": "tech_audit_plan",
-      "label": "网站技术与数据优化方案",
+      "label": "Site technical and data optimization plan",
       "file": "tech_audit_plan.json",
       "format": "json",
       "tags": ["tech-audit-geo", "geo-tech-assets"],

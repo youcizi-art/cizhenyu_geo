@@ -174,6 +174,51 @@ export interface OffsiteDiagnosisPayload {
   };
 }
 
+export interface AgentDiagnosisEvidence {
+  tool: string;
+  action: string;
+  urlOrQuery: string;
+  finding: string;
+}
+
+export interface AgentDiagnosisIssue {
+  priority: 'P0' | 'P1' | 'P2' | string;
+  category: string;
+  title: string;
+  evidenceRef: string;
+  action: string;
+}
+
+export interface AgentDiagnosisPayload {
+  kind?: 'agent_diagnosis';
+  generatedAt?: string;
+  targetUrl?: string;
+  mode?: 'site' | 'single' | string;
+  source?: string;
+  bizRunId?: string;
+  toolsUsed?: string[];
+  priorRuleEngineSummary?: Record<string, unknown> | null;
+  diagnosis: {
+    summary: string;
+    evidence: AgentDiagnosisEvidence[];
+    issues: AgentDiagnosisIssue[];
+    recommendations: string[];
+    limitations: string[];
+    [key: string]: unknown;
+  };
+  techAuditPlan?: Record<string, unknown> | null;
+  gapPlan?: {
+    diagnosisSummary?: string;
+    actions?: Array<{
+      priority?: string;
+      title?: string;
+      targetQuery?: string;
+      recommendedType?: string;
+      rationale?: string;
+    }>;
+  } | null;
+}
+
 export interface SiteDiagnosisReport {
   projectId: string;
   mode?: 'site' | 'single';

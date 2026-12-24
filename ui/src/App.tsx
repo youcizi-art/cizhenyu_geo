@@ -45,7 +45,7 @@ export function App() {
       <SidebarNav
         activeTab={activeTab}
         projects={projects}
-        selectedProjectId={ws.selectedProjectId}
+        selectedProjectId={workspace?.projectId || ws.selectedProjectId}
         bridgeConnected={bridge.connected}
         onSelectTab={setActiveTab}
         onSwitchProject={ws.switchProject}
