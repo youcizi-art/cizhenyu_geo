@@ -7,19 +7,22 @@ import {
   getBizModelRunStatus,
   readBizModelRunOutput,
   startBizModelRun,
-  upsertProjectArtifact,
 } from '../core/bridge-client.mjs';
 import { addTrackingPrompts, getProjectProfile, listAtomicFacts, listBrandEntities } from '../core/db-queries.mjs';
 import {
   createModelJob,
-  listDeliverableReports,
   listOwnedPages,
-  saveDeliverableReport,
   updateModelJob,
   upsertContentDraft,
 } from '../core/db-records.mjs';
 import { safeKbEvidenceForQuery } from '../integrations/cms-crm.mjs';
 import { extractKeywordSeedsFromPoolText, getKeywordPoolArtifact } from '../integrations/search-crawl.mjs';
+import {
+  normalizeAgentDailyDiagnosis,
+  normalizeAgentSiteDiagnosis,
+  persistAgentDailyDiagnosis,
+  persistAgentSiteDiagnosis,
+} from '../modules/agent-diagnosis-persist.mjs';
 import { evaluateContentQualityGate } from '../modules/content-studio.mjs';
 import { buildMonitorInsights } from '../modules/monitor-metrics.mjs';
 
@@ -90,74 +93,78 @@ function pollBizRunInBackground(projectId, jobId, modelId, runId, outputFile, on
   }, 4000);
 }
 
-const AGENT_DIAGNOSIS_RETURN_FORMAT = {
-  diagnosis_report: {
-    required: ['summary', 'evidence', 'issues', 'recommendations', 'limitations'],
-    evidenceItem: { tool: 'string', action: 'string', urlOrQuery: 'string', finding: 'string' },
-    issueItem: {
-      priority: 'P0|P1|P2',
-      category: 'string',
-      title: 'string',
-      evidenceRef: 'string',
-      action: 'string',
-    },
+/** Same report contract as the rule engine — Agent must fill this shape via live tools. */
+const SITE_DIAGNOSIS_RETURN_FORMAT = {
+  outputFile: 'diagnosis_report.json',
+  requiredTopLevel: [
+    'totalScore',
+    'grade',
+    'priorityAction',
+    'categories',
+    'recommendations',
+    'evidence',
+    'strengths',
+    'gaps',
+    'funnel',
+    'risks',
+  ],
+  categoryItem: {
+    key: 'string',
+    name: 'string',
+    enName: 'string',
+    weight: 'number',
+    score: 'number 0-100',
+    passCount: 'number',
+    warnCount: 'number',
+    failCount: 'number',
+    items: [{ key: 'string', label: 'string', status: 'pass|warn|fail', value: 'string', score: 'number', tip: 'string', priority: 'P0|P1|P2' }],
+  },
+  grade: { code: 'A|B|C|D', label: 'string', tone: 'ok|info|warn|danger', verdict: 'string' },
+  evidenceObject: {
+    finalUrl: 'string',
+    statusCode: 'number',
+    ttfbMs: 'number',
+    htmlSizeKb: 'number',
+    effectiveWords: 'number',
+    title: 'string',
+    description: 'string',
+    h1: 'string',
+    schemaTypes: 'string[]',
+    robotsFound: 'boolean',
+    sitemapFound: 'boolean',
+    llmsFound: 'boolean',
+    imgCount: 'number',
+    tableCount: 'number',
+    listCount: 'number',
   },
   rules: [
-    'Return valid UTF-8 JSON only in the declared output files.',
-    'Do not invent scores, crawl results, backlinks, DR, or rankings without live tool evidence.',
-    'Every issue and recommendation must reference evidence[] via evidenceRef when possible.',
-    'List missing tools, auth failures, and fetch errors honestly in limitations[].',
-    'Scope is on-site SEO/GEO technical readiness only; do not claim cross-LLM Q&A visibility (AEO).',
+    'Write diagnosis_report.json as a SiteDiagnosisReport isomorphic to the rule-engine site diagnosis.',
+    'Use live tools only. Never invent crawl status codes, scores, backlinks, DR, or rankings.',
+    'Respect taskParams.mode: single = one URL deep audit; site = multi-page / template sampling when tools allow.',
+    'Do not claim cross-LLM Q&A visibility (AEO). Put missing tools / failures in limitations[] (optional array).',
   ],
 };
 
-function summarizePriorSiteDiagnosis(report) {
-  if (!report?.payload || typeof report.payload !== 'object') return null;
-  const p = report.payload;
-  const categories = Array.isArray(p.categories) ? p.categories : [];
-  const fails = [];
-  const warns = [];
-  for (const cat of categories) {
-    for (const item of cat.items || []) {
-      const row = { category: cat.name || cat.id || '', title: item.title || item.name || '', status: item.status };
-      if (item.status === 'fail' || item.status === 'error') fails.push(row);
-      else if (item.status === 'warn' || item.status === 'warning') warns.push(row);
-    }
-  }
-  return {
-    reportId: report.id,
-    title: report.title,
-    createdAt: report.createdAt,
-    totalScore: p.totalScore ?? null,
-    grade: p.grade || null,
-    priorityAction: p.priorityAction || p.recommendations?.[0] || null,
-    topFails: fails.slice(0, 12),
-    topWarns: warns.slice(0, 12),
-  };
-}
-
-function validateAgentDiagnosisReport(diagnosis) {
-  if (!diagnosis || typeof diagnosis !== 'object') {
-    throw new Error('diagnosis_report.json missing or invalid');
-  }
-  const required = AGENT_DIAGNOSIS_RETURN_FORMAT.diagnosis_report.required;
-  const missing = required.filter((k) => !(k in diagnosis));
-  if (missing.length) {
-    throw new Error(`diagnosis_report missing required fields: ${missing.join(', ')}`);
-  }
-  if (typeof diagnosis.summary !== 'string' || !diagnosis.summary.trim()) {
-    throw new Error('diagnosis_report.summary must be a non-empty string');
-  }
-  for (const key of ['evidence', 'issues', 'recommendations', 'limitations']) {
-    if (!Array.isArray(diagnosis[key])) {
-      throw new Error(`diagnosis_report.${key} must be an array`);
-    }
-  }
-  if (!diagnosis.evidence.length) {
-    throw new Error('diagnosis_report.evidence must include at least one tool-backed finding');
-  }
-  return true;
-}
+const DAILY_DIAGNOSIS_RETURN_FORMAT = {
+  outputFile: 'diagnosis_report.json',
+  requiredTopLevel: ['summary', 'kpis', 'alerts', 'sources'],
+  summary: { redCount: 'number', yellowCount: 'number', greenCount: 'number', connectedCount: 'number', totalSources: 'number' },
+  sourceItem: { id: 'string', name: 'string', status: 'ok|unconfigured|error|skipped', summary: 'string', data: 'object|null' },
+  alertItem: {
+    level: 'red|yellow|green',
+    module: 'string',
+    title: 'string',
+    detail: 'string',
+    actionLabel: 'string',
+    actionTab: 'string',
+  },
+  rules: [
+    'Write diagnosis_report.json as a DailyDiagnosisReport isomorphic to the rule-engine daily diagnosis.',
+    'Honor taskParams.days (7 or 28) as the comparison window.',
+    'Probe available tools (gsc, dataforseo, firecrawl/crawl4ai, etc.). Mark unavailable sources as unconfigured — never invent metrics.',
+    'includePaidDfs=false means skip paid DataForSEO AI sampling unless explicitly enabled.',
+  ],
+};
 
 /**
  * 触发 geo-research 多角色提问裂变
@@ -265,11 +272,12 @@ export async function launchGeoAuditGapPlan(projectId, params = {}) {
 }
 
 /**
- * Agent diagnosis: geo-audit tech_audit + gap_strategy with live tools.
- * English brief/schema only. Persists reportType agent_diagnosis (does not replace rule-engine site_diagnosis).
+ * Agent diagnosis — same deliverable as rule engine (site_diagnosis / daily_diagnosis).
+ * Constraints (mode single|site, days 7|28, includePaidDfs) are passed in the English brief.
  */
 export async function launchGeoAuditAgentDiagnosis(projectId, params = {}) {
   const profile = getProjectProfile(projectId);
+  const kind = params.kind === 'daily' ? 'daily' : 'site';
   const targetUrl = String(params.url || params.siteUrl || profile.siteUrl || '').trim();
   if (!targetUrl) throw new Error('请先填写目标网站网址');
 
@@ -281,13 +289,13 @@ export async function launchGeoAuditAgentDiagnosis(projectId, params = {}) {
   }
 
   const mode = params.mode === 'site' ? 'site' : 'single';
+  const days = Number(params.days) === 28 ? 28 : 7;
+  const includePaidDfs = Boolean(params.includePaidDfs);
   const atomicFacts = listAtomicFacts(projectId);
   const entities = listBrandEntities(projectId);
   const ownedPages = listOwnedPages(projectId);
   const insights = buildMonitorInsights(projectId, params.runId || '');
-  const priorReports = listDeliverableReports(projectId, 12);
-  const priorSite = priorReports.find((r) => r.reportType === 'site_diagnosis');
-  const priorRuleSummary = summarizePriorSiteDiagnosis(priorSite);
+  const toolsUsed = ['firecrawl', 'gsc', 'dataforseo', 'crawl4ai'];
 
   const brandFacts = {
     ...profile,
@@ -296,29 +304,48 @@ export async function launchGeoAuditAgentDiagnosis(projectId, params = {}) {
     competitors: profile.competitors || [],
   };
 
-  const taskParams = {
-    instruction:
-      'Run a live on-site SEO/GEO technical diagnosis for the target URL. Use selected tools to fetch real evidence. Produce diagnosis_report.json, tech_audit_plan.json, and gap_plan.json. Never invent crawl results, scores, backlinks, DR, or rankings. If a tool is unavailable, record it in limitations[].',
-    targetUrl,
-    mode,
-    cmsBinding: {
-      bound: Boolean(profile.crmSiteId || profile.siteKey),
-      crmSiteId: profile.crmSiteId || '',
-      siteKey: profile.siteKey || '',
-      ownedPageCount: ownedPages.length,
-    },
-    priorRuleEngineSummary: priorRuleSummary,
-    localMonitorMetrics: {
-      metrics: insights.metrics || null,
-      opportunityCount: Array.isArray(insights.opportunities) ? insights.opportunities.length : 0,
-      topCitationSources: (insights.citationSources || []).slice(0, 10),
-    },
-    scope: {
-      include: ['on-site SEO/GEO technical readiness', 'crawlability', 'schema', 'AI-bot access', 'content extractability'],
-      exclude: ['cross-LLM Q&A visibility (AEO)', 'invented backlink/DR/rank figures without tools'],
-    },
-    returnFormat: AGENT_DIAGNOSIS_RETURN_FORMAT,
-  };
+  const taskParams =
+    kind === 'daily'
+      ? {
+          instruction:
+            'Run a live daily operations diagnosis for the target site. Honor days (7 or 28) as the comparison window and includePaidDfs. Probe GSC / Bing / analytics / crawl tools when available. Write diagnosis_report.json as a DailyDiagnosisReport identical in shape to the rule-engine daily diagnosis (summary, kpis, alerts, sources). Never invent metrics for unconfigured sources.',
+          diagnosisKind: 'daily',
+          targetUrl,
+          siteUrl: targetUrl,
+          days,
+          includePaidDfs,
+          brandName: profile.brandName || '',
+          cmsBinding: {
+            bound: Boolean(profile.crmSiteId || profile.siteKey),
+            crmSiteId: profile.crmSiteId || '',
+            siteKey: profile.siteKey || '',
+          },
+          localMonitorMetrics: {
+            metrics: insights.metrics || null,
+            opportunityCount: Array.isArray(insights.opportunities) ? insights.opportunities.length : 0,
+          },
+          returnFormat: DAILY_DIAGNOSIS_RETURN_FORMAT,
+        }
+      : {
+          instruction:
+            'Run a live on-site SEO/GEO technical diagnosis. Honor mode: single = deep audit of the target URL only; site = whole-site / multi-page sampling when tools allow. Write diagnosis_report.json as a SiteDiagnosisReport identical in shape to the rule-engine site diagnosis (totalScore, grade, categories[], recommendations[], evidence object, strengths, gaps, funnel, risks). Also produce tech_audit_plan.json and gap_plan.json when useful. Never invent crawl results, scores, backlinks, DR, or rankings.',
+          diagnosisKind: 'site',
+          targetUrl,
+          mode,
+          includePaidDfs,
+          cmsBinding: {
+            bound: Boolean(profile.crmSiteId || profile.siteKey),
+            crmSiteId: profile.crmSiteId || '',
+            siteKey: profile.siteKey || '',
+            ownedPageCount: ownedPages.length,
+          },
+          localMonitorMetrics: {
+            metrics: insights.metrics || null,
+            opportunityCount: Array.isArray(insights.opportunities) ? insights.opportunities.length : 0,
+            topCitationSources: (insights.citationSources || []).slice(0, 10),
+          },
+          returnFormat: SITE_DIAGNOSIS_RETURN_FORMAT,
+        };
 
   const started = await startBizModelRun({
     projectId,
@@ -327,99 +354,57 @@ export async function launchGeoAuditAgentDiagnosis(projectId, params = {}) {
       brandFactsJson: JSON.stringify(brandFacts),
       taskParamsJson: JSON.stringify(taskParams),
     },
-    enabledSteps: ['tech_audit', 'gap_strategy'],
-    selectedTools: ['firecrawl', 'gsc', 'dataforseo', 'crawl4ai'],
+    enabledSteps: kind === 'daily' ? ['gap_strategy'] : ['tech_audit', 'gap_strategy'],
+    selectedTools: toolsUsed,
   });
 
   if (!started?.runId) {
     throw new Error(started?.error || 'Deploy 桥未启动 geo-audit，请确认客户端已连接且模型已就绪');
   }
 
-  const job = createModelJob(
-    projectId,
-    'agent_diagnosis',
-    'geo-audit',
-    started.runId,
-    `Agent 诊断进行中：${hostname}…`,
-    { targetUrl, mode }
-  );
+  const jobLabel =
+    kind === 'daily'
+      ? `Agent 日常诊断进行中：${hostname}（近 ${days} 天）…`
+      : `Agent 诊断进行中：${hostname}（${mode === 'site' ? '整站' : '单页'}）…`;
 
-  const outputFiles = ['diagnosis_report.json', 'tech_audit_plan.json', 'gap_plan.json'];
-  pollBizRunInBackground(projectId, job.id, 'geo-audit', started.runId, outputFiles, async (parsedByFile) => {
-    const diagnosis = parsedByFile['diagnosis_report.json'];
-    const techAudit = parsedByFile['tech_audit_plan.json'] || null;
-    const gapPlan = parsedByFile['gap_plan.json'] || null;
-    validateAgentDiagnosisReport(diagnosis);
-
-    const payload = {
-      kind: 'agent_diagnosis',
-      generatedAt: new Date().toISOString(),
-      targetUrl,
-      mode,
-      source: 'geo-audit',
-      bizRunId: started.runId,
-      toolsUsed: ['firecrawl', 'gsc', 'dataforseo', 'crawl4ai'],
-      priorRuleEngineSummary: priorRuleSummary,
-      diagnosis,
-      techAuditPlan: techAudit,
-      gapPlan,
-    };
-
-    const saved = saveDeliverableReport(projectId, {
-      reportType: 'agent_diagnosis',
-      title: `${hostname} · Agent 诊断（工具实测）`,
-      summary: String(diagnosis.summary).slice(0, 240),
-      payload,
-      artifactMode: 'local_only',
-    });
-
-    const artifactJobs = [
-      upsertProjectArtifact({
-        projectId,
-        sourceId: 'geo-audit',
-        sourceName: 'GEO Audit',
-        outputKey: 'diagnosis',
-        label: 'Agent diagnosis report',
-        fileName: 'diagnosis_report.json',
-        format: 'json',
-        tags: ['geo-diagnosis'],
-        content: diagnosis,
-      }),
-    ];
-    if (gapPlan) {
-      artifactJobs.push(
-        upsertProjectArtifact({
-          projectId,
-          sourceId: 'geo-audit',
-          sourceName: 'GEO Audit',
-          outputKey: 'opportunity-list',
-          label: 'GEO opportunity list',
-          fileName: 'gap_plan.json',
-          format: 'json',
-          tags: ['geo-opportunity-list'],
-          content: gapPlan,
-        })
-      );
-    }
-    if (techAudit) {
-      artifactJobs.push(
-        upsertProjectArtifact({
-          projectId,
-          sourceId: 'geo-audit',
-          sourceName: 'GEO Audit',
-          outputKey: 'tech-audit',
-          label: 'Tech audit GEO plan',
-          fileName: 'tech_audit_plan.json',
-          format: 'json',
-          tags: ['tech-audit-geo'],
-          content: techAudit,
-        })
-      );
-    }
-    await Promise.allSettled(artifactJobs);
-
-    return { reportId: saved.id, evidenceCount: diagnosis.evidence.length, issueCount: diagnosis.issues.length };
+  const job = createModelJob(projectId, 'agent_diagnosis', 'geo-audit', started.runId, jobLabel, {
+    targetUrl,
+    mode,
+    kind,
+    days,
+    includePaidDfs,
   });
 
-  return { mode: 'async_biz_model', job };
+  const startedAt = Date.now();
+  pollBizRunInBackground(projectId, job.id, 'geo-audit', started.runId, 'diagnosis_report.json', async (parsed) => {
+    const durationMs = Date.now() - startedAt;
+    if (kind === 'daily') {
+      const report = normalizeAgentDailyDiagnosis(parsed, {
+        projectId,
+        targetUrl,
+        siteUrl: targetUrl,
+        brandName: profile.brandName || '',
+        days,
+        includePaidDfs,
+        bizRunId: started.runId,
+        toolsUsed,
+        durationMs,
+      });
+      const saved = await persistAgentDailyDiagnosis(projectId, report);
+      return { reportId: saved.id, reportType: 'daily_diagnosis', kind };
+    }
+
+    const report = normalizeAgentSiteDiagnosis(parsed, {
+      projectId,
+      targetUrl,
+      mode,
+      bizRunId: started.runId,
+      toolsUsed,
+      durationMs,
+    });
+    const saved = await persistAgentSiteDiagnosis(projectId, report);
+    return { reportId: saved.id, reportType: 'site_diagnosis', kind, totalScore: report.totalScore };
+  });
+
+  return { mode: 'async_biz_model', job, diagnosisKind: kind };
 }

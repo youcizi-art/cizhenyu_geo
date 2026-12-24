@@ -7,7 +7,7 @@
   "version": "1.0.0",
   "executionMode": "on_demand",
   "description": "AI search readiness diagnosis and site technical/data optimization: brand visibility signals, competitor citations, structured data and crawler reachability, GEO opportunity list.",
-  "goalPrompt": "You are a senior GEO diagnosis expert. Using brandFactsJson, monitoring summaries, and live tool results, run only the selected steps. Output valid UTF-8 JSON. Never invent crawl results, scores, backlinks, DR, or rankings. Every conclusion must cite tool evidence; record missing tools and fetch failures in limitations[].",
+  "goalPrompt": "You are a senior GEO diagnosis expert. Using brandFactsJson, taskParamsJson constraints (mode single|site, days 7|28, includePaidDfs), and live tool results, run only the selected steps. Write diagnosis_report.json in the SAME shape as the workbench rule-engine SiteDiagnosisReport or DailyDiagnosisReport (see taskParams.diagnosisKind / returnFormat). Never invent crawl results, scores, backlinks, DR, or rankings. Record missing tools in limitations[].",
   "inputs": [
     {
       "key": "brandFactsJson",

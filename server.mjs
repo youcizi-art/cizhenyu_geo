@@ -479,7 +479,10 @@ const POST_ROUTES = {
   '/api/diagnosis/agent-run': async (body) =>
     launchGeoAuditAgentDiagnosis(requireProjectId(body), {
       url: body.url || body.siteUrl || '',
+      kind: body.kind === 'daily' ? 'daily' : 'site',
       mode: body.mode === 'site' ? 'site' : 'single',
+      days: Number(body.days) === 28 ? 28 : 7,
+      includePaidDfs: Boolean(body.includePaidDfs),
       runId: body.runId || '',
     }),
   '/api/reports/save-as': async (body) => saveReportWithDialog(requireProjectId(body), String(body.id || ''), body.format === 'md' ? 'md' : 'html'),

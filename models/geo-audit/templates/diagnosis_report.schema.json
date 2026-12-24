@@ -1,48 +1,89 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["summary", "evidence", "issues", "recommendations", "limitations"],
-  "properties": {
-    "summary": { "type": "string", "minLength": 1 },
-    "evidence": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "required": ["tool", "action", "urlOrQuery", "finding"],
-        "properties": {
-          "tool": { "type": "string" },
-          "action": { "type": "string" },
-          "urlOrQuery": { "type": "string" },
-          "finding": { "type": "string" }
-        }
+  "description": "Must be isomorphic to rule-engine SiteDiagnosisReport OR DailyDiagnosisReport depending on taskParams.diagnosisKind",
+  "oneOf": [
+    {
+      "required": ["totalScore", "grade", "categories", "recommendations", "evidence", "priorityAction"],
+      "properties": {
+        "totalScore": { "type": "number" },
+        "grade": {
+          "type": "object",
+          "required": ["label", "verdict"],
+          "properties": {
+            "code": { "type": "string" },
+            "label": { "type": "string" },
+            "tone": { "type": "string" },
+            "verdict": { "type": "string" }
+          }
+        },
+        "priorityAction": { "type": "string" },
+        "strengths": { "type": "array", "items": { "type": "string" } },
+        "gaps": { "type": "array", "items": { "type": "string" } },
+        "funnel": { "type": "array" },
+        "risks": { "type": "array" },
+        "categories": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "score", "items"],
+            "properties": {
+              "key": { "type": "string" },
+              "name": { "type": "string" },
+              "enName": { "type": "string" },
+              "weight": { "type": "number" },
+              "score": { "type": "number" },
+              "passCount": { "type": "number" },
+              "warnCount": { "type": "number" },
+              "failCount": { "type": "number" },
+              "items": { "type": "array" }
+            }
+          }
+        },
+        "recommendations": { "type": "array" },
+        "evidence": { "type": "object" },
+        "limitations": { "type": "array", "items": { "type": "string" } },
+        "mode": { "type": "string" },
+        "targetUrl": { "type": "string" },
+        "hostname": { "type": "string" }
       }
     },
-    "issues": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["priority", "category", "title", "evidenceRef", "action"],
-        "properties": {
-          "priority": { "type": "string", "enum": ["P0", "P1", "P2"] },
-          "category": { "type": "string" },
-          "title": { "type": "string" },
-          "evidenceRef": { "type": "string" },
-          "action": { "type": "string" }
-        }
+    {
+      "required": ["summary", "sources"],
+      "properties": {
+        "summary": {
+          "type": "object",
+          "required": ["redCount", "yellowCount", "greenCount", "connectedCount", "totalSources"],
+          "properties": {
+            "redCount": { "type": "number" },
+            "yellowCount": { "type": "number" },
+            "greenCount": { "type": "number" },
+            "connectedCount": { "type": "number" },
+            "totalSources": { "type": "number" }
+          }
+        },
+        "kpis": { "type": "array" },
+        "alerts": { "type": "array" },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "status", "summary"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "status": { "type": "string" },
+              "summary": { "type": "string" },
+              "data": {}
+            }
+          }
+        },
+        "days": { "type": "number" },
+        "siteUrl": { "type": "string" },
+        "limitations": { "type": "array", "items": { "type": "string" } }
       }
-    },
-    "recommendations": {
-      "type": "array",
-      "items": { "type": "string" }
-    },
-    "limitations": {
-      "type": "array",
-      "items": { "type": "string" }
-    },
-    "brandVisibility": { "type": "object" },
-    "competitorSummary": { "type": "object" },
-    "opportunities": { "type": "array" },
-    "nextActions": { "type": "array", "items": { "type": "string" } }
-  }
+    }
+  ]
 }

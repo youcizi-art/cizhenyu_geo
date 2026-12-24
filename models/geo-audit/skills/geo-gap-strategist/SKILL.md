@@ -1,61 +1,95 @@
 ---
 name: geo-gap-strategist
-description: GEO visibility gap attribution and 30/60-day capture action planning
+description: GEO visibility gap attribution and diagnosis report generation matching rule-engine report shapes
 ---
 
-# GEO citation gap attribution and capture plan (Gap Strategist)
+# GEO gap strategist + isomorphic diagnosis report
 
 ## Goal
-Combine `brandFactsJson` with `taskParamsJson` (visibility probes, competitor citation URLs, optional prior rule-engine summary). Explain why AI engines cite competitors or third-party directories, and write a concrete 30/60-day action list to `outputs/gap_plan.json`. Also produce `outputs/diagnosis_report.json` when this step is enabled.
+Using `brandFactsJson` and `taskParamsJson`, run live tools and write `outputs/diagnosis_report.json` in the **same JSON shape** as the workbench rule-engine reports:
 
-## Analysis dimensions
-1. **Structural extractability gap**: missing BLUF (≈60-word opening answer), quantitative comparison tables, or standard FAQ Schema?
-2. **High-intent format gap**: missing `comparison_guide`, `spec_checklist`, or `application_case` for buyer selection / supplier queries?
-3. **Third-party endorsement gap**: which industry directories or review pages are repeatedly cited as sources?
+- When `taskParams.diagnosisKind === "site"` (or mode is single/site without daily): output a **SiteDiagnosisReport** (`totalScore`, `grade`, `categories[]`, `recommendations[]`, `evidence` object, `strengths`, `gaps`, `funnel`, `risks`, …).
+- When `taskParams.diagnosisKind === "daily"`: output a **DailyDiagnosisReport** (`summary`, `kpis`, `alerts`, `sources[]`) for the requested `days` window (7 or 28).
 
-## Hard rules
-1. Never invent backlinks, DR, rankings, or crawl outcomes without tool evidence.
-2. If DataForSEO / GSC / Firecrawl is unavailable, say so in `limitations[]` — do not fabricate numbers.
-3. Scope is on-site SEO/GEO technical readiness and content/citation gaps. Do **not** claim cross-LLM Q&A visibility (AEO).
-4. Prefer English for agent-facing fields in JSON keys and instruction text; brand names in business data may remain as-is.
+Also write `outputs/gap_plan.json` when useful for opportunity actions.
 
-## Output contracts
+## Hard constraints from taskParams
+1. Honor `mode` (`single` | `site`) for site diagnosis.
+2. Honor `days` (`7` | `28`) and `includePaidDfs` for daily diagnosis.
+3. Never invent crawl results, metrics, backlinks, DR, or rankings without tool evidence.
+4. Mark unavailable tools/sources honestly (`unconfigured` / `limitations[]`). Do not claim cross-LLM Q&A visibility (AEO).
 
-### `outputs/gap_plan.json` (must match `templates/gap_plan.schema.json`)
+## SiteDiagnosisReport contract (diagnosis_report.json)
 ```json
 {
-  "diagnosisSummary": "Core gap diagnosis (concise)",
-  "actions": [
+  "mode": "single",
+  "targetUrl": "https://example.com",
+  "hostname": "example.com",
+  "totalScore": 72,
+  "grade": { "code": "B", "label": "良好", "tone": "info", "verdict": "…" },
+  "priorityAction": "…",
+  "strengths": ["…"],
+  "gaps": ["…"],
+  "funnel": [{ "key": "…", "label": "…", "score": 70, "desc": "…" }],
+  "risks": [{ "key": "…", "name": "…", "score": 40, "level": "medium", "topIssue": "…" }],
+  "categories": [
     {
-      "priority": "P0",
-      "title": "Action title",
-      "targetQuery": "Buyer query in English when applicable",
-      "recommendedType": "comparison_guide",
-      "rationale": "Why this action improves AI citation likelihood"
+      "key": "crawl",
+      "name": "可抓取性",
+      "enName": "Crawlability",
+      "weight": 1,
+      "score": 80,
+      "passCount": 3,
+      "warnCount": 1,
+      "failCount": 0,
+      "items": [
+        { "key": "robots", "label": "robots.txt", "status": "pass", "value": "200", "score": 100, "tip": "…", "priority": "P2" }
+      ]
     }
-  ]
+  ],
+  "recommendations": [
+    { "priority": "P0", "category": "…", "categoryKey": "…", "itemKey": "…", "title": "…", "action": "…", "status": "fail" }
+  ],
+  "evidence": {
+    "targetUrl": "https://example.com",
+    "finalUrl": "https://example.com/",
+    "statusCode": 200,
+    "ttfbMs": 120,
+    "htmlSizeKb": 80,
+    "effectiveWords": 900,
+    "title": "…",
+    "description": "…",
+    "h1": "…",
+    "htmlLang": "en",
+    "schemaTypes": ["Organization"],
+    "robotsFound": true,
+    "sitemapFound": true,
+    "llmsFound": false,
+    "ogImage": "",
+    "imgCount": 4,
+    "tableCount": 1,
+    "listCount": 6
+  },
+  "limitations": ["optional honest gaps"]
 }
 ```
 
-### `outputs/diagnosis_report.json` (required fields)
+## DailyDiagnosisReport contract (diagnosis_report.json)
 ```json
 {
-  "summary": "Executive summary grounded in tool evidence",
-  "evidence": [
-    { "tool": "firecrawl", "action": "scrape", "urlOrQuery": "https://example.com", "finding": "Observed fact" }
+  "siteUrl": "https://example.com",
+  "days": 7,
+  "summary": { "redCount": 1, "yellowCount": 2, "greenCount": 1, "connectedCount": 3, "totalSources": 7 },
+  "kpis": [{ "key": "clicks", "label": "GSC clicks", "value": "120", "sub": "vs prior 7d" }],
+  "alerts": [
+    { "level": "red", "module": "GSC", "title": "…", "detail": "…", "actionLabel": "", "actionTab": "" }
   ],
-  "issues": [
-    {
-      "priority": "P0",
-      "category": "crawlability",
-      "title": "Issue title",
-      "evidenceRef": "evidence[0]",
-      "action": "Concrete fix"
-    }
+  "sources": [
+    { "id": "gsc", "name": "Google Search Console", "status": "ok", "summary": "…", "data": null }
   ],
-  "recommendations": ["Prioritized next steps"],
-  "limitations": ["Missing tools, auth failures, or pages not fetched"]
+  "limitations": []
 }
 ```
 
-Missing `summary`, `evidence`, `issues`, `recommendations`, or `limitations` is a failed run. Empty `evidence` is not allowed when tools were available; if no tool succeeded, explain that only in `limitations` and still fail honestly rather than inventing findings.
+## gap_plan.json
+Match `templates/gap_plan.schema.json` (`diagnosisSummary`, `actions[]`).

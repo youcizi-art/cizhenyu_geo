@@ -1,15 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { geoApi } from '../api/geoApi';
 import '../styles/diagnosis.css';
-import type {
-  AgentDiagnosisPayload,
-  DailyDiagnosisReport,
-  DiagnosisProgressStep,
-  SiteDiagnosisReport,
-  TabKey,
-  WorkspaceSnapshot,
-} from '../types/geo';
-import { AgentDiagnosisView, isAgentDiagnosisPayload } from './AgentDiagnosisView';
+import type { DailyDiagnosisReport, DiagnosisProgressStep, SiteDiagnosisReport, TabKey, WorkspaceSnapshot } from '../types/geo';
 import { DailyDiagnosisPanel, isDailyPayload } from './DailyDiagnosisPanel';
 import { DiagnosisReportView } from './DiagnosisReportView';
 import { DiagnosisScanner } from './DiagnosisScanner';
@@ -25,6 +17,10 @@ function isSiteDiagnosisPayload(payload: unknown): payload is SiteDiagnosisRepor
   return Boolean(payload && typeof payload === 'object' && Array.isArray((payload as SiteDiagnosisReport).categories));
 }
 
+function isAgentEngine(payload: unknown): boolean {
+  return Boolean(payload && typeof payload === 'object' && (payload as { engine?: string }).engine === 'agent');
+}
+
 export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onNotify }: DiagnosisPageProps) {
   const { projectId, profile, reports, jobs } = workspace;
   const [diagTab, setDiagTab] = useState<'site_check' | 'daily'>('site_check');
@@ -36,16 +32,9 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
   const [scanning, setScanning] = useState(false);
   const [agentLaunching, setAgentLaunching] = useState(false);
-  const [reportView, setReportView] = useState<'rule' | 'agent'>('rule');
   const [scanTarget, setScanTarget] = useState('');
   const [scanSteps, setScanSteps] = useState<DiagnosisProgressStep[]>([]);
   const [activeSiteReport, setActiveSiteReport] = useState<{ id?: string; data: SiteDiagnosisReport } | null>(null);
-  const [activeAgentReport, setActiveAgentReport] = useState<{
-    id?: string;
-    title?: string;
-    createdAt?: string;
-    data: AgentDiagnosisPayload;
-  } | null>(null);
   const [activeDailyReport, setActiveDailyReport] = useState<{ id?: string; data: DailyDiagnosisReport } | null>(null);
   const [deletingId, setDeletingId] = useState('');
   const [lastExportPath, setLastExportPath] = useState('');
@@ -54,10 +43,6 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
   const siteHistory = useMemo(
     () => reports.filter((r) => r.reportType === 'site_diagnosis' && isSiteDiagnosisPayload(r.payload)),
-    [reports]
-  );
-  const agentHistory = useMemo(
-    () => reports.filter((r) => r.reportType === 'agent_diagnosis' && isAgentDiagnosisPayload(r.payload)),
     [reports]
   );
   const dailyHistory = useMemo(
@@ -78,21 +63,12 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     setUrlInput(profile.siteUrl || '');
     const latestSite = siteHistory[0];
     setActiveSiteReport(latestSite && isSiteDiagnosisPayload(latestSite.payload) ? { id: latestSite.id, data: latestSite.payload } : null);
-    const latestAgent = agentHistory[0];
-    setActiveAgentReport(
-      latestAgent && isAgentDiagnosisPayload(latestAgent.payload)
-        ? { id: latestAgent.id, title: latestAgent.title, createdAt: latestAgent.createdAt, data: latestAgent.payload }
-        : null
-    );
     const latestDaily = dailyHistory[0];
     setActiveDailyReport(latestDaily && isDailyPayload(latestDaily.payload) ? { id: latestDaily.id, data: latestDaily.payload } : null);
-    if (latestAgent && !latestSite) setReportView('agent');
-    else setReportView('rule');
   }, [projectId]);
 
   useEffect(() => () => eventSourceRef.current?.close(), []);
 
-  // When agent job finishes, refresh parent and open latest agent report
   useEffect(() => {
     const status = latestAgentJob?.status || '';
     const prev = prevAgentJobStatusRef.current;
@@ -100,23 +76,26 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     if (prev === 'running' && (status === 'completed' || status === 'failed' || status === 'cancelled')) {
       onDiagnosisCompleted();
       if (status === 'completed') {
-        onNotify('ok', 'Agent 诊断已完成（工具实测）');
-        setReportView('agent');
+        onNotify('ok', 'Agent 诊断已完成，报告已写入历史列表');
       } else if (status === 'failed') {
         onNotify('err', latestAgentJob?.message || 'Agent 诊断失败');
       }
     }
   }, [latestAgentJob?.status, latestAgentJob?.message, onDiagnosisCompleted, onNotify]);
 
+  // After bootstrap refresh, open newest report of current tab (covers Agent completion)
   useEffect(() => {
-    if (!agentHistory.length) return;
-    const latest = agentHistory[0];
-    if (!isAgentDiagnosisPayload(latest.payload)) return;
-    if (activeAgentReport?.id === latest.id) return;
-    if (reportView === 'agent' || !activeAgentReport) {
-      setActiveAgentReport({ id: latest.id, title: latest.title, createdAt: latest.createdAt, data: latest.payload });
+    if (diagTab === 'site_check' && siteHistory[0] && isSiteDiagnosisPayload(siteHistory[0].payload)) {
+      if (activeSiteReport?.id !== siteHistory[0].id && latestAgentJob?.status === 'completed') {
+        setActiveSiteReport({ id: siteHistory[0].id, data: siteHistory[0].payload });
+      }
     }
-  }, [agentHistory, reportView, activeAgentReport?.id]);
+    if (diagTab === 'daily' && dailyHistory[0] && isDailyPayload(dailyHistory[0].payload)) {
+      if (activeDailyReport?.id !== dailyHistory[0].id && latestAgentJob?.status === 'completed') {
+        setActiveDailyReport({ id: dailyHistory[0].id, data: dailyHistory[0].payload });
+      }
+    }
+  }, [siteHistory, dailyHistory, diagTab, latestAgentJob?.status]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -129,7 +108,6 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     eventSourceRef.current?.close();
     setScanning(true);
     setScanSteps([]);
-    setReportView('rule');
 
     if (diagTab === 'daily') {
       setScanTarget(`${trimmed}（近 ${dailyDays} 天多源日常巡检）`);
@@ -214,9 +192,13 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     }
     setAgentLaunching(true);
     try {
-      const res = await geoApi.runAgentDiagnosis(projectId, trimmed, { mode: diagMode });
-      onNotify('ok', res.job?.message || '已启动 Agent 诊断（约需数分钟）');
-      setReportView('agent');
+      const res = await geoApi.runAgentDiagnosis(projectId, trimmed, {
+        kind: diagTab === 'daily' ? 'daily' : 'site',
+        mode: diagMode,
+        days: dailyDays,
+        includePaidDfs,
+      });
+      onNotify('ok', res.job?.message || '已启动 Agent 诊断（产出与规则引擎同格式报告）');
       onDiagnosisCompleted();
     } catch (err) {
       onNotify('err', err instanceof Error ? err.message : String(err));
@@ -254,33 +236,10 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
     }
   };
 
-  const handleDeleteAgentHistory = async (reportId: string) => {
-    if (deletingId) return;
-    setDeletingId(reportId);
-    try {
-      await geoApi.deleteReport(projectId, reportId);
-      if (activeAgentReport?.id === reportId) {
-        const next = agentHistory.find((r) => r.id !== reportId);
-        setActiveAgentReport(
-          next && isAgentDiagnosisPayload(next.payload)
-            ? { id: next.id, title: next.title, createdAt: next.createdAt, data: next.payload }
-            : null
-        );
-      }
-      onNotify('ok', '已删除该条 Agent 诊断记录');
-      onDiagnosisCompleted();
-    } catch (err) {
-      onNotify('err', String((err as Error)?.message || err));
-    } finally {
-      setDeletingId('');
-    }
-  };
-
   const busy = scanning || agentLaunching;
 
   return (
     <div className="dx-page">
-      {/* 基础诊断：站内 SEO·GEO 技术体检 + 日常运营基础数据巡检 */}
       <section className="dx-hero">
         <div className="gf-between" style={{ marginBottom: 14 }}>
           <div>
@@ -313,8 +272,8 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
 
         <p className="dx-hero-sub">
           {diagTab === 'site_check'
-            ? '从技术侧评估站内 SEO / GEO 表现：站点结构、搜索引擎与 AI 爬虫可抓取性、页面性能、Schema 与内容结构、品牌在站内的基础可见度。不含各 AI 真实问答表现（见 AEO 诊断下一期），也不含完整外链 / 权重 / 排名（下一期）。'
-            : '巡检已授权的 GSC、Bing、GA4、Ads 等基础运营数据与现网渲染健康度。未接入的数据源会标为未配置，不会编造结果。跨 AI 答案侧表现不在此评估。'}
+            ? '「开始诊断」由规则引擎自动抓取打分；「Agent诊断」交给 Agent 用工具实测，但产出同一格式报告，共用历史列表（可查看 / 导出 / 删除）。约束条件（单页 / 整站）会一并传给 Agent。'
+            : '「开始日常诊断」由程序巡检已授权数据源；「Agent诊断」由 Agent 实测并返回同格式日常报告。近 7 / 28 天与付费抽检选项会传给 Agent。'}
         </p>
 
         <form className="dx-search-shell" onSubmit={handleSubmit}>
@@ -336,26 +295,29 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
             <button type="submit" className="dx-start-btn" disabled={busy || !urlInput.trim()}>
               <span>{scanning ? '正在诊断…' : diagTab === 'daily' ? '开始日常诊断' : '开始诊断'}</span>
             </button>
-            {diagTab === 'site_check' ? (
-              <button
-                type="button"
-                className="dx-start-btn secondary"
-                disabled={busy || Boolean(agentJob) || !urlInput.trim()}
-                onClick={() => void handleAgentDiagnosis()}
-              >
-                <span>{agentLaunching || agentJob ? 'Agent 诊断中…' : 'Agent诊断'}</span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="dx-start-btn secondary"
+              disabled={busy || Boolean(agentJob) || !urlInput.trim()}
+              onClick={() => void handleAgentDiagnosis()}
+            >
+              <span>{agentLaunching || agentJob ? 'Agent 诊断中…' : 'Agent诊断'}</span>
+            </button>
           </div>
         </form>
 
-        {diagTab === 'site_check' && (agentJob || agentLaunching) ? (
+        {(agentJob || agentLaunching) ? (
           <div className="dx-agent-progress" role="status">
             <strong>Agent 诊断进行中</strong>
             <div style={{ marginTop: 4 }}>
-              {agentJob?.message || '正在通过 Deploy 桥启动 geo-audit，并用 Firecrawl / GSC / DataForSEO / Crawl4AI 实测…'}
+              {agentJob?.message ||
+                (diagTab === 'daily'
+                  ? `正在按近 ${dailyDays} 天约束执行日常诊断…`
+                  : `正在按${diagMode === 'site' ? '整站' : '单页'}约束执行站点诊断…`)}
             </div>
-            <div style={{ marginTop: 4, fontSize: 12, opacity: 0.85 }}>任务进度也会显示在顶栏；完成后自动刷新报告，不会替代规则引擎打分。</div>
+            <div style={{ marginTop: 4, fontSize: 12, opacity: 0.85 }}>
+              完成后写入与规则引擎相同的报告格式，并出现在下方历史列表中。
+            </div>
           </div>
         ) : null}
 
@@ -442,30 +404,8 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
         />
       ) : (
         <>
-          {(activeSiteReport || activeAgentReport) && !scanning ? (
-            <div className="dx-seg" role="tablist" aria-label="报告类型" style={{ marginBottom: 12 }}>
-              <button
-                type="button"
-                className={`dx-seg-btn ${reportView === 'rule' ? 'active' : ''}`}
-                onClick={() => setReportView('rule')}
-                disabled={!activeSiteReport}
-              >
-                规则引擎报告
-              </button>
-              <button
-                type="button"
-                className={`dx-seg-btn ${reportView === 'agent' ? 'active' : ''}`}
-                onClick={() => setReportView('agent')}
-                disabled={!activeAgentReport}
-              >
-                Agent 报告（工具实测）
-              </button>
-            </div>
-          ) : null}
-
           {scanning ? <DiagnosisScanner targetUrl={scanTarget} steps={scanSteps} /> : null}
-
-          {!scanning && reportView === 'rule' && activeSiteReport ? (
+          {!scanning && activeSiteReport ? (
             <DiagnosisReportView
               projectId={projectId}
               siteKey={profile.siteKey}
@@ -476,31 +416,20 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
               onExportSaved={setLastExportPath}
             />
           ) : null}
-
-          {!scanning && reportView === 'agent' && activeAgentReport ? (
-            <AgentDiagnosisView
-              reportId={activeAgentReport.id}
-              title={activeAgentReport.title}
-              createdAt={activeAgentReport.createdAt}
-              payload={activeAgentReport.data}
-            />
-          ) : null}
-
-          {!scanning && !activeSiteReport && !activeAgentReport ? (
+          {!scanning && !activeSiteReport ? (
             <div className="dx-card" style={{ textAlign: 'center', padding: '52px 24px' }}>
               <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入官网地址，开始站内 SEO · GEO 技术体检</h3>
               <p className="gf-help" style={{ maxWidth: 560, margin: '0 auto', fontSize: 13.5, lineHeight: 1.65 }}>
-                「开始诊断」走规则引擎实时抓取打分；「Agent诊断」经 Deploy 桥调用 geo-audit 与 MCP 工具实测，产出证据与行动清单。两者并存，不互相替代。
+                规则引擎与 Agent 产出同一格式报告，都会进入下方历史列表，可查看、导出与删除。
               </p>
             </div>
           ) : null}
-
           {!scanning && siteHistory.length > 0 ? (
             <section className="dx-card">
               <div className="dx-section-head">
                 <div>
-                  <h3 className="dx-section-title">规则引擎历史诊断</h3>
-                  <p className="dx-section-sub">点击任意记录可立即切换回看，或直接导出交付文件。</p>
+                  <h3 className="dx-section-title">历史诊断记录</h3>
+                  <p className="dx-section-sub">规则引擎与 Agent 报告共用此列表；标题含「Agent」表示为工具实测。</p>
                 </div>
               </div>
               <table className="gf-table">
@@ -508,17 +437,20 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
                   <tr>
                     <th>诊断对象</th>
                     <th>结果摘要</th>
+                    <th style={{ width: 90 }}>引擎</th>
                     <th style={{ width: 165 }}>时间</th>
                     <th style={{ width: 255 }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {siteHistory.map((r) => {
-                    const isCurrent = reportView === 'rule' && activeSiteReport?.id === r.id;
+                    const isCurrent = activeSiteReport?.id === r.id;
+                    const agent = isAgentEngine(r.payload);
                     return (
                       <tr key={r.id}>
                         <td><strong>{r.title}</strong></td>
                         <td style={{ fontSize: 13, color: '#475569' }}>{r.summary}</td>
+                        <td>{agent ? <span className="gf-pill info">Agent</span> : <span className="gf-pill">规则</span>}</td>
                         <td style={{ fontSize: 12.5, color: '#64748b' }}>{new Date(r.createdAt).toLocaleString()}</td>
                         <td>
                           <div className="gf-row" style={{ gap: 6 }}>
@@ -529,10 +461,7 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
                                 type="button"
                                 className="gf-btn sm"
                                 onClick={() => {
-                                  if (isSiteDiagnosisPayload(r.payload)) {
-                                    setActiveSiteReport({ id: r.id, data: r.payload });
-                                    setReportView('rule');
-                                  }
+                                  if (isSiteDiagnosisPayload(r.payload)) setActiveSiteReport({ id: r.id, data: r.payload });
                                 }}
                               >
                                 查看
@@ -540,72 +469,6 @@ export function DiagnosisPage({ workspace, onNavigate, onDiagnosisCompleted, onN
                             )}
                             <button type="button" className="gf-btn sm" onClick={() => void handleExportSiteHistory(r.id, 'html', r.title)}>导出</button>
                             <button type="button" className="gf-btn sm dx-btn-danger-ghost" disabled={deletingId === r.id} onClick={() => void handleDeleteSiteHistory(r.id)}>
-                              {deletingId === r.id ? '删除中…' : '删除'}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </section>
-          ) : null}
-
-          {!scanning && agentHistory.length > 0 ? (
-            <section className="dx-card">
-              <div className="dx-section-head">
-                <div>
-                  <h3 className="dx-section-title">Agent 诊断历史（工具实测）</h3>
-                  <p className="dx-section-sub">与规则引擎报告分开存放；侧重证据叙事与行动清单。</p>
-                </div>
-              </div>
-              <table className="gf-table">
-                <thead>
-                  <tr>
-                    <th>诊断对象</th>
-                    <th>结果摘要</th>
-                    <th style={{ width: 165 }}>时间</th>
-                    <th style={{ width: 200 }}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {agentHistory.map((r) => {
-                    const isCurrent = reportView === 'agent' && activeAgentReport?.id === r.id;
-                    return (
-                      <tr key={r.id}>
-                        <td><strong>{r.title}</strong></td>
-                        <td style={{ fontSize: 13, color: '#475569' }}>{r.summary}</td>
-                        <td style={{ fontSize: 12.5, color: '#64748b' }}>{new Date(r.createdAt).toLocaleString()}</td>
-                        <td>
-                          <div className="gf-row" style={{ gap: 6 }}>
-                            {isCurrent ? (
-                              <span className="dx-current-badge" aria-current="true">当前查看</span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="gf-btn sm"
-                                onClick={() => {
-                                  if (isAgentDiagnosisPayload(r.payload)) {
-                                    setActiveAgentReport({
-                                      id: r.id,
-                                      title: r.title,
-                                      createdAt: r.createdAt,
-                                      data: r.payload,
-                                    });
-                                    setReportView('agent');
-                                  }
-                                }}
-                              >
-                                查看
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="gf-btn sm dx-btn-danger-ghost"
-                              disabled={deletingId === r.id}
-                              onClick={() => void handleDeleteAgentHistory(r.id)}
-                            >
                               {deletingId === r.id ? '删除中…' : '删除'}
                             </button>
                           </div>

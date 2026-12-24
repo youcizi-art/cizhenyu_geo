@@ -96,9 +96,9 @@ export function DailyDiagnosisPanel({
 
       {!running && !active ? (
         <div className="dx-card" style={{ textAlign: 'center', padding: '52px 24px' }}>
-          <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入主站网址并点击「开始日常诊断」</h3>
+          <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#0f172a' }}>输入主站网址，开始日常诊断</h3>
           <p className="gf-help" style={{ maxWidth: 560, margin: '0 auto', fontSize: 13.5, lineHeight: 1.65 }}>
-            系统将自动提取主站域名，并行直连 Deploy 工具箱中的 GSC、Bing Webmaster、GA4、Google Ads、本地 GEO 监测与本地 Crawl4AI，生成红黄绿告警与今日待办。
+            「开始日常诊断」由程序巡检；「Agent诊断」由 Agent 实测。两者产出同格式报告，共用下方历史列表（可查看 / 导出 / 删除）。
           </p>
         </div>
       ) : null}
@@ -112,7 +112,8 @@ export function DailyDiagnosisPanel({
                 <span className="gf-pill warn">波动关注 {active.data.summary.yellowCount}</span>
                 <span className="gf-pill ok">正常达标 {active.data.summary.greenCount}</span>
                 <span style={{ fontSize: 12.5, color: '#64748b' }}>
-                  目标：{active.data.siteUrl || profile.siteUrl} · 已接入 {active.data.summary.connectedCount}/{active.data.summary.totalSources} 个数据源 · {new Date(active.data.createdAt).toLocaleString()}
+                  目标：{active.data.siteUrl || profile.siteUrl} · 已接入 {active.data.summary.connectedCount}/{active.data.summary.totalSources} 个数据源
+                  {active.data.engine === 'agent' ? ' · Agent' : ' · 规则引擎'} · {new Date(active.data.createdAt).toLocaleString()}
                 </span>
               </div>
               {active.id ? (
@@ -207,13 +208,17 @@ export function DailyDiagnosisPanel({
       {!running && history.length > 0 ? (
         <section className="dx-card">
           <div className="dx-section-head">
-            <h3 className="dx-section-title">历史日常诊断记录</h3>
+            <div>
+              <h3 className="dx-section-title">历史日常诊断记录</h3>
+              <p className="dx-section-sub">规则引擎与 Agent 报告共用此列表；标题含「Agent」表示为工具实测。</p>
+            </div>
           </div>
           <table className="gf-table">
             <thead>
               <tr>
                 <th>巡检标题</th>
                 <th>摘要</th>
+                <th style={{ width: 90 }}>引擎</th>
                 <th style={{ width: 165 }}>时间</th>
                 <th style={{ width: 245 }}>操作</th>
               </tr>
@@ -221,10 +226,12 @@ export function DailyDiagnosisPanel({
             <tbody>
               {history.map((r) => {
                 const isCur = active?.id === r.id;
+                const agent = Boolean(r.payload && typeof r.payload === 'object' && (r.payload as { engine?: string }).engine === 'agent');
                 return (
                   <tr key={r.id}>
                     <td><strong>{r.title}</strong></td>
                     <td style={{ fontSize: 13, color: '#475569' }}>{r.summary}</td>
+                    <td>{agent ? <span className="gf-pill info">Agent</span> : <span className="gf-pill">规则</span>}</td>
                     <td style={{ fontSize: 12.5, color: '#64748b' }}>{new Date(r.createdAt).toLocaleString()}</td>
                     <td>
                       <div className="gf-row" style={{ gap: 6 }}>

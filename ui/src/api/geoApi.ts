@@ -107,13 +107,20 @@ export const geoApi = {
       forceAgent: Boolean(opts?.forceAgent),
     });
   },
-  runAgentDiagnosis(projectId: string, url: string, opts?: { mode?: 'site' | 'single' }) {
-    return post<{ mode: string; job: { id: string; status: string; message: string; bizRunId?: string } }>(
+  runAgentDiagnosis(
+    projectId: string,
+    url: string,
+    opts?: { kind?: 'site' | 'daily'; mode?: 'site' | 'single'; days?: 7 | 28; includePaidDfs?: boolean }
+  ) {
+    return post<{ mode: string; diagnosisKind?: string; job: { id: string; status: string; message: string; bizRunId?: string } }>(
       '/api/diagnosis/agent-run',
       {
         projectId,
         url,
+        kind: opts?.kind || 'site',
         mode: opts?.mode || 'single',
+        days: opts?.days === 28 ? 28 : 7,
+        includePaidDfs: Boolean(opts?.includePaidDfs),
       }
     );
   },
